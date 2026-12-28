@@ -132,6 +132,8 @@ func (a *App) runCheck(ctx context.Context, m *Monitor) (o Outcome) {
 	return a.Checks[m.Type](ctx, m)
 }
 
+var retryDelay = 5 * time.Second // shorter in tests
+
 // RunDueChecks checks every enabled monitor whose interval has passed, at most 16 at a time.
 func (a *App) RunDueChecks(ctx context.Context, now time.Time) error {
 	monitors, err := All[Monitor](ctx, a.DB, "SELECT "+MonitorCols+" FROM monitors WHERE enabled ORDER BY id")
@@ -149,6 +151,13 @@ func (a *App) RunDueChecks(ctx context.Context, now time.Time) error {
 		wg.Go(func() {
 			defer func() { <-slots }()
 			o := a.runCheck(ctx, &m)
+			if !o.OK && m.Status != "down" { // one hiccup must not open an incident
+				select {
+				case <-ctx.Done():
+				case <-time.After(retryDelay):
+					o = a.runCheck(ctx, &m)
+				}
+			}
 			if ctx.Err() != nil {
 				return // shutting down: a cancelled check says nothing about the site
 			}

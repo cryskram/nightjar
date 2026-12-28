@@ -130,7 +130,7 @@ written per request.
 | GET | `/incidents/{id}` | |
 | POST | `/incidents/{id}/ack` | marks acknowledged |
 
-An incident opens on the first failed check and resolves on the next success. The change is saved first, then
+A failed check is tried again after 5 seconds. If it fails twice, an incident opens; it resolves on the next success. The change is saved first, then
 notifications go out.
 
 ### Notification channels
