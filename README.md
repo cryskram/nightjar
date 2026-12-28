@@ -130,10 +130,8 @@ Ranked by the coordinator's review. **Tiers** are the signal; order inside a tie
 ## Known risks (left as-is)
 
 - Sync DB calls inside async middleware (API keys, audit) block the event loop under load.
-- The rate limiter is per-process memory: it resets on restart and isn't shared across replicas.
-- `:8000` is published, so a client hitting it directly (not via nginx) can still spoof `X-Forwarded-For`.
-- Until the first API key exists, auth is off and anyone can create that key.
-- Behind the proxy, the audit log's `client_ip` is always nginx's address.
+- The rate limiter is per-process memory: it resets on restart, and N API replicas allow N times the limit.
+- `:8000` is published on localhost only. Anyone who can reach it directly can spoof `X-Forwarded-For`.
 
 ---
 
@@ -187,6 +185,8 @@ marks a silent push monitor down).
 
 ```sh
 just up       # docker compose up -d --build --wait  (this is also the bare `just` default)
+just key me   # create an API key and print it once
+export BEACON_API_KEY=bk_...
 just seed     # demo monitors + an email channel, inside the api container
 just e2e      # end-to-end smoke test against the running stack
 just logs api worker   # tail service logs
@@ -220,7 +220,11 @@ A monitor has `name`, `type`, `target`, `interval_s` (min 10, default 60), `time
 | `ssl` | `host` or `host:port` (default 443) | `warn_days` (default `14`) — down if the cert is invalid or expires within that window |
 | `push` | label only (optional) | `token` (generated if absent), `grace_s` (default `60`) — passive: down if no heartbeat within `interval_s + grace_s` |
 
-Shared key: `public` (default `true`) — set `false` to hide a monitor from the status page.
+Keys shared by every type:
+
+- `public`: set `true` to show the monitor on the status page. Monitors are private by default.
+- `url`: the link shown there. The real `target` is never published.
+- `analytics_site_tag`: the site's Cloudflare Web Analytics tag, to show its daily visits.
 
 Redirects are followed for `http`. Push monitors have no check function; `POST/GET /api/push/{token}`
 records the heartbeat, and the worker's sweep job marks silent ones down.
@@ -285,7 +289,7 @@ fires notifications.
 | GET | `/maintenance` | filter: `active` (bool) |
 | POST | `/maintenance` | `starts_at`, `ends_at`, optional `monitor_id` (null = global), `reason` |
 | GET | `/maintenance/{id}` · DELETE | |
-| GET | `/status` | public status page feed: overall state, per-monitor 24h/90d uptime + 90 daily bars, open + recent incidents |
+| GET | `/status` | public status page feed: overall state, per-site uptime and visits for 90 days, incidents without their cause |
 
 ### Config, exports, retention, push, API keys
 | Method | Path | Notes |
@@ -321,22 +325,20 @@ monitor-specific window covers the moment.
 
 ## Authentication
 
-Off by default. Set `BEACON_REQUIRE_AUTH=true` on the `api` service and every mutating request
-(`POST`/`PUT`/`PATCH`/`DELETE`) to `/api/*` needs an `X-API-Key` header, as do reads that expose secrets
-(`/api/config/export`, `/api/channels`, `/api/api-keys`, `/api/audit`). Other `GET`s and `/api/push/` stay open.
+Everything under `/api` needs an `X-API-Key` header except `/api/status`, `/api/healthz` and
+`/api/push/{token}`. Create the first key on the server:
 
 ```sh
-curl -X POST localhost:8000/api/api-keys -d '{"name":"ci"}' -H 'Content-Type: application/json'
-# -> {"id":1,"name":"ci","key":"bk_...."}   keep this: only the SHA-256 hash is stored
+just key laptop      # prints bk_... once: only the SHA-256 hash is stored
 curl -X POST localhost:8000/api/monitors -H "X-API-Key: bk_..." -H 'Content-Type: application/json' \
      -d '{"name":"site","type":"http","target":"https://example.com"}'
 ```
 
-The first key can always be created while the table is empty (bootstrap). `DELETE /api/api-keys/{id}`
-marks the key revoked rather than erasing it, and `last_used_at` is updated on each accepted request.
-The UI reads a key from `localStorage["beacon_api_key"]` and sends it on every request.
+`DELETE /api/api-keys/{id}` marks the key revoked rather than erasing it, and `last_used_at` is updated on
+each accepted request. The UI reads a key from `localStorage["beacon_api_key"]` and sends it on every
+request. Set `BEACON_REQUIRE_AUTH=false` only for local development.
 
-Requests are also rate limited per client (token bucket, `X-Forwarded-For` aware):
+Requests are also rate limited per client (token bucket, keyed by the visitor's address):
 `X-RateLimit-Remaining` on responses, `429` + `Retry-After` when exhausted.
 
 ## Environment variables
@@ -350,9 +352,11 @@ Requests are also rate limited per client (token bucket, `X-Forwarded-For` aware
 | `SMTP_USER` | unset | email notifier — when set, STARTTLS + login |
 | `SMTP_PASSWORD` | `""` | email notifier |
 | `SMTP_FROM` | `beacon@localhost` | email notifier — `From:` header |
-| `BEACON_REQUIRE_AUTH` | `false` | apikeys middleware — `true` requires API keys on writes |
+| `BEACON_REQUIRE_AUTH` | `true` | apikeys middleware — `false` opens the whole API |
+| `BEACON_CLIENT_IP_HEADER` | unset | rate limit and audit log — e.g. `CF-Connecting-IP`; set it only when all traffic comes through that proxy |
+| `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` | unset | traffic job — token needs Account Analytics: Read; without them no visits are fetched |
 | `RATE_LIMIT_PER_MIN` | `600` | ratelimit middleware — `0` disables |
-| `RETENTION_DAYS` | `30` | retention job — age of pruned check results |
+| `RETENTION_DAYS` | `30` | retention job — age of pruned check results; daily uptime totals are kept |
 | `INCIDENT_RETENTION_DAYS` | `365` | retention job — age of pruned **resolved** incidents |
 | `API_PORT` / `WEB_PORT` / `MAIL_PORT` | `8000` / `8088` / `8025` | docker-compose host port mappings |
 | `BEACON_URL` | `http://localhost:8000` | `beaconctl.py`, `seed.py`, `scripts/e2e.sh` (also `--url`) |
@@ -409,7 +413,7 @@ api/
     checks/              http, tcp, dns, ssl   (push has no check — it is passive)
     notify/              email, webhook, slack + build_message + suppressors
     features/            one module per feature, each with its own router/tables
-  scripts/               beaconctl.py, seed.py
+  scripts/               beaconctl.py, create_key.py, seed.py
   tests/                 pytest, SQLite, per-test fresh DB; no real network
 web/
   index.html             dashboard: summary tiles, monitor table, add-monitor form
@@ -478,7 +482,7 @@ def install(app):                       # optional: middleware / exception handl
     ...
 ```
 
-Your module's tables are created at startup (`Base.metadata.create_all`). For periodic work, add
+Your module's tables are created at startup (`db.create_tables`). For periodic work, add
 `@job(every_s=N)` — it runs in the worker with a committed session. The worker only needs a restart to
 pick up new code; the API does too (`just up` rebuilds the image).
 
