@@ -15,7 +15,7 @@ a { color:var(--accent); }
 .wrap, main { width:100%; max-width:1200px; margin:0 auto; padding:0 28px; }
 main { flex:1; padding-bottom:64px; }
 nav.top { border-bottom:1px solid var(--line); }
-nav.top .wrap { display:flex; align-items:center; gap:4px 24px; min-height:60px; flex-wrap:wrap; }
+nav.top .wrap { padding-block:8px; display:flex; align-items:center; gap:4px 24px; min-height:60px; flex-wrap:wrap; }
 .brand { display:flex; align-items:center; gap:10px; margin-right:12px; color:var(--text); font-size:16px; font-weight:650; letter-spacing:-.01em; text-decoration:none; }
 .brand svg { width:22px; height:22px; }
 nav.top a:not(.brand) { padding:6px 0; color:var(--muted); font-size:14px; text-decoration:none; }

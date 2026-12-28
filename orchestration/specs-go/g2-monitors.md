@@ -1,5 +1,5 @@
-Project: /home/vageesh/Projects/beacon, being renamed to **Nightjar** and ported from Python to Go. Use only the name Nightjar in what you write.
-Your shell starts in the home folder: run `cd /home/vageesh/Projects/beacon` first and stay in that folder.
+Project: ~/Projects/beacon, being renamed to **Nightjar** and ported from Python to Go. Use only the name Nightjar in what you write.
+Your shell starts in the home folder: run `cd ~/Projects/beacon` first and stay in that folder.
 FIRST read AGENTS.md and everything in api/internal/core and api/internal/coretest. Obey the hard rules in AGENTS.md.
 
 The Python original is in /tmp/claude-1000/s/539514311815/scratchpad/ref/api (read-only). Port the behaviour of the files named below faithfully: same routes, JSON fields,

@@ -506,38 +506,38 @@ func runCommand(o *mainArgs, c *client, stdout io.Writer) error {
 		_, err = fmt.Fprintln(stdout, table([]string{"ID", "MONITOR", "STARTED", "DURATION", "ACK", "CAUSE"}, rows))
 		return err
 	case "status":
-		res, err := c.call("GET", "/api/status", nil, nil, "")
+		// The public status feed leaves out private monitors, so the owner's view uses the summary.
+		res, err := c.call("GET", "/api/stats/summary", nil, nil, "")
 		if err != nil {
 			return err
 		}
+		var sum struct {
+			Overall       string   `json:"overall"`
+			Monitors      int      `json:"monitors"`
+			Up            int      `json:"up"`
+			Down          int      `json:"down"`
+			Unknown       int      `json:"unknown"`
+			OpenIncidents int      `json:"open_incidents"`
+			UptimePct24h  *float64 `json:"uptime_pct_24h"`
+		}
+		if err := json.Unmarshal(res.body, &sum); err != nil {
+			return err
+		}
+		switch {
+		case sum.Down > 0 && sum.Down*2 >= sum.Monitors:
+			sum.Overall = "major_outage"
+		case sum.Down > 0:
+			sum.Overall = "degraded"
+		case sum.Unknown > 0 || sum.Monitors == 0:
+			sum.Overall = "unknown"
+		default:
+			sum.Overall = "operational"
+		}
 		if o.json {
-			return printJSONBytes(stdout, res.body)
+			return printJSON(stdout, sum)
 		}
-		var data struct {
-			Overall  string `json:"overall"`
-			Monitors []struct {
-				Status string `json:"status"`
-			} `json:"monitors"`
-			OpenIncidents []any `json:"open_incidents"`
-		}
-		if err := json.Unmarshal(res.body, &data); err != nil {
-			return err
-		}
-		counts := map[string]int{}
-		for _, m := range data.Monitors {
-			counts[m.Status]++
-		}
-		summary := make([]string, 0, 3)
-		for _, s := range []string{"up", "down", "unknown"} {
-			summary = append(summary, fmt.Sprintf("%d %s", counts[s], s))
-		}
-		if _, err := fmt.Fprintf(stdout, "overall: %s\n", data.Overall); err != nil {
-			return err
-		}
-		if _, err := fmt.Fprintf(stdout, "monitors: %d (%s)\n", len(data.Monitors), strings.Join(summary, ", ")); err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(stdout, "open incidents: %d\n", len(data.OpenIncidents))
+		_, err = fmt.Fprintf(stdout, "overall: %s\nmonitors: %d (%d up, %d down, %d unknown)\nopen incidents: %d\n",
+			sum.Overall, sum.Monitors, sum.Up, sum.Down, sum.Unknown, sum.OpenIncidents)
 		return err
 	case "export":
 		res, err := c.call("GET", "/api/config/export", nil, nil, "")

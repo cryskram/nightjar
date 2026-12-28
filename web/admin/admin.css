@@ -23,8 +23,8 @@ label.check { flex-direction:row; align-items:center; gap:9px; color:var(--text)
 .unlock { display:flex; flex-wrap:wrap; align-items:end; gap:12px; max-width:620px; }
 .unlock .field { flex:1 1 280px; }
 
-.tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); margin-bottom:20px; border:1px solid var(--line); border-radius:12px; background:var(--line); gap:1px; overflow:hidden; }
-.tile { padding:16px 20px; background:var(--panel); }
+.tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); margin-bottom:20px; border:1px solid var(--line); border-radius:12px; background:var(--panel); gap:1px; overflow:hidden; }
+.tile { padding:16px 20px; box-shadow:0 0 0 1px var(--line); }
 .tile .num { font-size:24px; font-weight:700; letter-spacing:-.04em; }
 .tile .good { color:var(--up); }
 .tile .bad { color:var(--down); }
