@@ -1,7 +1,7 @@
 import os
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, create_engine, event
+from sqlalchemy import DateTime, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.types import TypeDecorator
 
@@ -23,6 +23,14 @@ if _sqlite:
 
 class Base(DeclarativeBase):
     pass
+
+
+def create_tables() -> None:
+    """Create missing tables. The lock stops replicas that start together from racing each other."""
+    with engine.begin() as conn:
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("SELECT pg_advisory_xact_lock(6768)"))
+        Base.metadata.create_all(conn)
 
 
 def utcnow() -> datetime:

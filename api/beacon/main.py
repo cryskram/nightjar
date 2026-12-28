@@ -2,7 +2,7 @@ import logging
 
 from fastapi import FastAPI
 
-from .db import Base, engine
+from .db import create_tables
 from .plugins import load_all
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -10,7 +10,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 def create_app() -> FastAPI:
     mods = load_all()
-    Base.metadata.create_all(engine)
+    create_tables()
     app = FastAPI(title="Beacon", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
 
     @app.get("/api/healthz", tags=["core"])

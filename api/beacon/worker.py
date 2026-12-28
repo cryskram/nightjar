@@ -8,7 +8,7 @@ from datetime import datetime
 from sqlalchemy import select
 
 from .checks import CHECKS, CheckOutcome
-from .db import Base, SessionLocal, engine, utcnow
+from .db import SessionLocal, create_tables, utcnow
 from .events import emit
 from .jobs import due_jobs
 from .models import CheckResult, Monitor
@@ -69,7 +69,7 @@ def tick() -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     load_all()
-    Base.metadata.create_all(engine)
+    create_tables()
     log.info("worker started: %d check types %s, tick %.1fs", len(CHECKS), sorted(CHECKS), TICK_S)
     while True:
         try:
