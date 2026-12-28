@@ -13,7 +13,6 @@ const els = {
   mMeta: $("#m-meta"),
   ePublic: $("#e-public"),
   eUrl: $("#e-url"),
-  eTag: $("#e-tag"),
   btnPause: $("#btn-pause"),
   btnEdit: $("#btn-edit"),
   editForm: $("#edit-form"),
@@ -115,7 +114,6 @@ function fillForm(m) {
   els.eTimeout.value = m.timeout_s;
   els.ePublic.checked = m.config?.public === true;
   els.eUrl.value = m.config?.url || "";
-  els.eTag.value = m.config?.analytics_site_tag || "";
 }
 
 function renderPush(m) {
@@ -424,8 +422,8 @@ function bindEvents() {
     ev.preventDefault();
     els.editError.hidden = true;
     // PATCH replaces the whole config, so start from the current one.
-    const config = { ...monitor.config, public: els.ePublic.checked, url: els.eUrl.value.trim(), analytics_site_tag: els.eTag.value.trim() };
-    for (const k of ["public", "url", "analytics_site_tag"]) if (!config[k]) delete config[k];
+    const config = { ...monitor.config, public: els.ePublic.checked, url: els.eUrl.value.trim() };
+    for (const k of ["public", "url"]) if (!config[k]) delete config[k];
     const payload = {
       config,
       name: els.eName.value.trim(),

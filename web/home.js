@@ -17,7 +17,7 @@ const plural = (n, one, many) => (n === 1 ? one : many);
 
 function headline(sites) {
   const down = sites.filter((s) => s.status === "down"), unknown = sites.filter((s) => s.status === "unknown");
-  if (!sites.length) return ["Nothing to watch yet", "Live status and traffic for the websites I run."];
+  if (!sites.length) return ["Nothing to watch yet", "Live status and uptime for the websites I run."];
   if (down.length) {
     const rest = sites.length - down.length - unknown.length;
     const since = down.length === 1 && downSince(down[0]);
@@ -28,7 +28,7 @@ function headline(sites) {
     ];
   }
   if (unknown.length) return ["Waiting for fresh checks", `There is no recent check for ${unknown.map((s) => s.name).join(", ")}, so I can't vouch for ${plural(unknown.length, "it", "them")}.`];
-  return [sites.length === 1 ? `${sites[0].name} is up` : "All systems are up", "Live status and traffic for the websites I run."];
+  return [sites.length === 1 ? `${sites[0].name} is up` : "All systems are up", "Live status and uptime for the websites I run."];
 }
 
 function drawChart(sites) {
@@ -78,17 +78,13 @@ function spark(site, i) {
 const ends = (a, b) => `<div class="ends"><span>${a}</span><span class="now" data-read></span><span>${b}</span></div>`;
 
 function siteCard(s, i) {
-  const since = downSince(s), up90 = s.uptime_90d, week = s.days.slice(-7).filter((d) => d.visits != null);
+  const since = downSince(s), up90 = s.uptime_90d;
   const state = s.status === "up" ? ["up", "Up"] : s.status === "down" ? ["down", since ? `Down for ${duration((Date.now() - new Date(since)) / 1000)}` : "Down"] : ["", "No recent check"];
   const uptime = s.days.map((d) => `<i class="${d.uptime_pct == null ? "none" : d.uptime_pct < 95 ? "bad" : d.uptime_pct < 100 ? "some" : ""}" data-t="${day(d.date)}: ${d.uptime_pct == null ? "no checks" : `${d.uptime_pct}% up`}"></i>`).join("");
-  const month = s.days.slice(-30), most = Math.max(1, ...month.map((d) => d.visits ?? 0));
-  const visits = month.map((d) => `<i class="${d.visits == null ? "none" : ""}" style="--h:${d.visits == null ? 0 : 6 + (94 * d.visits) / most}%" data-t="${day(d.date)}: ${d.visits == null ? "no data" : `${d.visits} ${plural(d.visits, "visit", "visits")}`}"></i>`).join("");
   return `<section class="panel" aria-label="${esc(s.name)}"><div class="site-head"><h2>${esc(s.name)}</h2>${s.url ? `<a href="${esc(s.url)}">${esc(s.url.split("/")[2])}</a>` : ""}
     <div class="state">${s.in_maintenance ? `<span class="pill warn">Maintenance</span>` : ""}<span class="pill ${state[0]}">${state[1]}</span></div></div>
   <div class="stats"><div><div class="stat">Uptime ${up90 == null ? `<strong class="none">No checks yet</strong>` : `<strong>${up90}%</strong>`}</div><div class="bars" role="img" aria-label="Uptime for each of the last 90 days">${uptime}</div>${ends("90 days ago", "Today")}</div>
-  <div><div class="stat">Average response ${s.latency_ms == null ? `<strong class="none">No data</strong>` : `<strong>${s.latency_ms} ms</strong>`}</div>${spark(s, i)}${ends("24 hours ago", "Now")}</div>
-  <div><div class="stat">Visits this week ${week.length ? `<strong>${week.reduce((a, d) => a + d.visits, 0).toLocaleString()}</strong>` : `<strong class="none">${s.counts_visits ? "No data yet" : "Not counted"}</strong>`}</div>${
-    s.counts_visits ? `<div class="bars visits" role="img" aria-label="Visits for each of the last 30 days">${visits}</div>${ends("30 days ago", "Today")}` : `<p class="muted" style="margin:0">This site doesn't track its visitors.</p>`}</div></div></section>`;
+  <div><div class="stat">Average response ${s.latency_ms == null ? `<strong class="none">No data</strong>` : `<strong>${s.latency_ms} ms</strong>`}</div>${spark(s, i)}${ends("24 hours ago", "Now")}</div></div></section>`;
 }
 
 function render() {

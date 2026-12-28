@@ -29,13 +29,6 @@ CREATE TABLE IF NOT EXISTS daily_uptime (
   up integer NOT NULL,
   PRIMARY KEY (monitor_id, day)
 );
-CREATE TABLE IF NOT EXISTS daily_visits (
-  monitor_id integer NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
-  day date NOT NULL,
-  visits integer NOT NULL,
-  views integer NOT NULL,
-  PRIMARY KEY (monitor_id, day)
-);
 CREATE TABLE IF NOT EXISTS incidents (
   id serial PRIMARY KEY,
   monitor_id integer NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,

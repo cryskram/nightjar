@@ -39,4 +39,4 @@ Several agents work in THIS SAME CHECKOUT at the same time. Follow these rules e
 - `tcp`: `host:port`. `ssl`: `host` or `host:port`, config `warn_days` (14).
 - `dns`: hostname. config: `record_type` (A), `expected`, `nameserver`.
 - `push`: heartbeat. config: `token` (generated), `grace_s` (60). Down when silent for interval_s + grace_s.
-- Any type: `public` (true lists it on the public page), `url` (its public link), `analytics_site_tag`.
+- Any type: `public` (true lists it on the public page), `url` (its public link).

@@ -1,7 +1,7 @@
 # Nightjar
 
-A public page showing the state and traffic of the websites I run, and the uptime monitor behind it.
-Visitors see status, response times, 90 days of uptime, daily visits and incidents. Only the owner, with an API
+A public page showing the state of the websites I run, and the uptime monitor behind it.
+Visitors see status, response times, 90 days of uptime and incidents. Only the owner, with an API
 key, can add or change a site.
 
 **It was built by 32 different AI models, one feature each.** [Read how that went](#the-experiment), or go straight
@@ -62,7 +62,7 @@ an email channel under Settings and press "Send test".
                                     worker (Go) -----+
                                       |  checks your sites when they are due
                                       |  opens and resolves incidents, sends alerts
-                                      +- jobs: missed heartbeats, daily totals, pruning, Cloudflare visits
+                                      +- jobs: missed heartbeats, daily totals, pruning
 ```
 
 `api` and `worker` are the same binary. All state is in Postgres, so more than one `api` can run side by side. Run
@@ -85,7 +85,6 @@ Keys shared by every type:
 
 - `public`: set `true` to show the monitor on the status page. Monitors are private by default.
 - `url`: the link shown there. The real `target` is never published.
-- `analytics_site_tag`: the site's Cloudflare Web Analytics tag, to show its daily visits.
 
 Redirects are followed for `http`. Push monitors have no check function; `POST/GET /api/push/{token}`
 records the heartbeat, and the worker's sweep job marks silent ones down.
@@ -150,7 +149,7 @@ notifications go out.
 | GET | `/maintenance` | filter: `active` (bool) |
 | POST | `/maintenance` | `starts_at`, `ends_at`, optional `monitor_id` (null = global), `reason` |
 | GET | `/maintenance/{id}` · DELETE | |
-| GET | `/status` | public status page feed: overall state, per-site uptime and visits for 90 days, incidents without their cause |
+| GET | `/status` | public status page feed: overall state, per-site uptime for 90 days, incidents without their cause |
 
 ### Config, exports, retention, push, API keys
 | Method | Path | Notes |
@@ -216,7 +215,6 @@ Requests are also rate limited per client (token bucket, keyed by the visitor's 
 | `SMTP_FROM` | `nightjar@localhost` | email notifier — `From:` header |
 | `NIGHTJAR_REQUIRE_AUTH` | `true` | apikeys middleware — `false` opens the whole API |
 | `NIGHTJAR_CLIENT_IP_HEADER` | unset | rate limit and audit log — e.g. `CF-Connecting-IP`; set it only when all traffic comes through that proxy |
-| `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` | unset | traffic job — token needs Account Analytics: Read; without them no visits are fetched |
 | `RATE_LIMIT_PER_MIN` | `600` | ratelimit middleware — `0` disables |
 | `RETENTION_DAYS` | `30` | retention job — age of pruned check results; daily uptime totals are kept |
 | `AUDIT_RETENTION_DAYS` | `90` | audit log: age of pruned entries |
@@ -325,7 +323,7 @@ parallel, from the specs in [`orchestration/specs-go/`](orchestration/specs-go).
 
 | Model | Packages |
 | --- | --- |
-| `muse-ember-1.1` | `checks`, `push`, `notify`, `maintenance`, `metrics`, `traffic` |
+| `muse-ember-1.1` | `checks`, `push`, `notify`, `maintenance`, `metrics`, `traffic` (since removed) |
 | `deepseek-v4.1-flash` | `monitors`, `tags`, `incidents`, `stats`, `badges`, `export`, `retention`, `configio`, `ctl` |
 
 ## Agent leaderboard

@@ -2,7 +2,7 @@
 @font-face { font-family:"JetBrains Mono"; src:url(/fonts/jetbrains-mono-regular.woff2) format("woff2"); font-weight:400; font-display:swap; }
 @font-face { font-family:"JetBrains Mono"; src:url(/fonts/jetbrains-mono-bold.woff2) format("woff2"); font-weight:700; font-display:swap; }
 :root { color-scheme:dark; --bg:#090c12; --panel:#0e131c; --raised:#141b27; --line:#1e2736; --edge:#34425a; --text:#e9eef7; --muted:#8f9cb3;
-  --up:#35d6a4; --down:#ff6b70; --warn:#f2b84b; --unknown:#8f9cb3; --accent:#5b9dff; --violet:#b18cff;
+  --up:#35d6a4; --down:#ff6b70; --warn:#f2b84b; --unknown:#8f9cb3; --accent:#5b9dff;
   --mono:"JetBrains Mono", ui-monospace, monospace; }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }

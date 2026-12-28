@@ -17,7 +17,7 @@ h1 { margin-top:52px; font-size:clamp(30px, 4vw, 44px); line-height:1.1; letter-
 .site-head a { color:var(--muted); font-size:14px; text-decoration:none; }
 .site-head a:hover { color:var(--text); text-decoration:underline; }
 .site-head .state { display:flex; gap:8px; margin-left:auto; }
-.stats { display:grid; grid-template-columns:1.7fr 1fr 1fr; border-top:1px solid var(--line); }
+.stats { display:grid; grid-template-columns:1.7fr 1fr; border-top:1px solid var(--line); }
 .stats > div { min-width:0; padding:18px 22px 20px; }
 .stats > div + div { border-left:1px solid var(--line); }
 .stat { display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-bottom:14px; color:var(--muted); font-size:14px; }
@@ -28,10 +28,6 @@ h1 { margin-top:52px; font-size:clamp(30px, 4vw, 44px); line-height:1.1; letter-
 .bars i.none { background:var(--line); }
 .bars i.some { background:var(--warn); }
 .bars i.bad { background:var(--down); }
-.bars.visits { height:44px; }
-.bars.visits i { background:none; }
-.bars.visits i::after { content:""; position:absolute; inset:auto 0 0; height:var(--h); border-radius:2px; background:var(--violet); }
-.bars.visits i.none::after { height:3px; background:var(--line); }
 .bars i:hover { filter:brightness(1.4); }
 .spark { display:block; width:100%; height:44px; }
 .ends { display:flex; justify-content:space-between; gap:10px; margin-top:8px; color:var(--muted); font-size:13px; }

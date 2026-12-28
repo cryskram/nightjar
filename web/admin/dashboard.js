@@ -151,7 +151,6 @@ form.addEventListener("submit", async (ev) => {
   if (type === "http" && kw) payload.config.keyword = kw;
   if ($("f-public").checked) payload.config.public = true;
   if ($("f-url").value.trim()) payload.config.url = $("f-url").value.trim();
-  if ($("f-tag").value.trim()) payload.config.analytics_site_tag = $("f-tag").value.trim();
   try {
     const created = await api("/monitors", { method: "POST", body: payload });
     form.reset();

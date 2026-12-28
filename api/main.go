@@ -30,7 +30,6 @@ import (
 	"github.com/cryskram/nightjar/internal/stats"
 	"github.com/cryskram/nightjar/internal/status"
 	"github.com/cryskram/nightjar/internal/tags"
-	"github.com/cryskram/nightjar/internal/traffic"
 )
 
 //go:embed openapi.json
@@ -86,7 +85,7 @@ func open(ctx context.Context) (*core.App, error) {
 	for _, register := range []func(*core.App){
 		httpd.Register, status.Register, monitors.Register, checks.Register, push.Register, incidents.Register,
 		notify.Register, maintenance.Register, tags.Register, stats.Register, badges.Register, export.Register,
-		retention.Register, traffic.Register, metrics.Register, configio.Register,
+		retention.Register, metrics.Register, configio.Register,
 	} {
 		register(a)
 	}

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/cryskram/nightjar/internal/core"
-	"github.com/cryskram/nightjar/internal/traffic"
 )
 
 const (
@@ -24,7 +23,6 @@ const (
 type day struct {
 	Date      string   `json:"date"`
 	UptimePct *float64 `json:"uptime_pct"`
-	Visits    *int     `json:"visits"`
 }
 
 // step is ten minutes of checks: MS is null when none succeeded.
@@ -42,7 +40,6 @@ type site struct {
 	LatencyMS     *int       `json:"latency_ms"`
 	Uptime24h     *float64   `json:"uptime_24h"`
 	Uptime90d     *float64   `json:"uptime_90d"`
-	CountsVisits  bool       `json:"counts_visits"`
 	Days          []day      `json:"days"`
 	Response24h   []step     `json:"response_24h"`
 	InMaintenance bool       `json:"in_maintenance"`
@@ -139,7 +136,7 @@ func build(ctx context.Context, q core.Q, now time.Time) (*page, error) {
 	for i := range monitors {
 		m := &monitors[i]
 		s := &site{ID: m.ID, Name: m.Name, URL: publicURL(m), Status: m.Current(now), LastCheckedAt: m.LastCheckedAt,
-			CountsVisits: traffic.SiteTag(m) != "", Days: make([]day, days), Response24h: make([]step, steps)}
+			Days: make([]day, days), Response24h: make([]step, steps)}
 		for d := range s.Days {
 			s.Days[d].Date = first.AddDate(0, 0, d).Format(time.DateOnly)
 		}
@@ -166,19 +163,6 @@ func build(ctx context.Context, q core.Q, now time.Time) (*page, error) {
 		sites[u.MonitorID].Days[int(u.Day.Sub(first).Hours()/24)].UptimePct = core.Pct(u.Up, u.Checks)
 		checks90[u.MonitorID] += u.Checks
 		up90[u.MonitorID] += u.Up
-	}
-	type visitRow struct {
-		MonitorID int       `db:"monitor_id"`
-		Day       time.Time `db:"day"`
-		Visits    int
-	}
-	visits, err := core.All[visitRow](ctx, q, `SELECT monitor_id, day, visits FROM daily_visits
-		WHERE monitor_id = ANY($1) AND day BETWEEN $2::date AND $3::date`, ids, first, midnight)
-	if err != nil {
-		return nil, err
-	}
-	for _, v := range visits {
-		sites[v.MonitorID].Days[int(v.Day.Sub(first).Hours()/24)].Visits = &v.Visits
 	}
 
 	type stepRow struct {
