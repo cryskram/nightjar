@@ -1,0 +1,9 @@
+main > h2 { margin:40px 0 6px; font-size:20px; }
+.intro { margin:0 0 16px; max-width:75ch; }
+.wave td { padding-top:22px; color:var(--text); font-weight:600; }
+.model { font:13px var(--mono); white-space:nowrap; }
+td a { text-decoration:none; }
+td a:hover { text-decoration:underline; }
+caption.skip { left:auto; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+.notes { margin:8px 0 0; padding-left:18px; }
+.notes li { margin-bottom:6px; }
