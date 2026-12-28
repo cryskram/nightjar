@@ -34,6 +34,22 @@ just nuke             # stop and delete the database
 | http://localhost:8088/admin/ | Admin: dashboard, incidents, settings, API reference. Asks for your key |
 | http://localhost:8025 | Mailpit, which catches outgoing email |
 
+## Putting it on a server
+
+Compose reads settings from a `.env` file next to `docker-compose.yml`. Git ignores it.
+
+```sh
+SMTP_HOST=smtp.example.com      # without this, alerts only reach the local Mailpit
+SMTP_PORT=587                   # STARTTLS; port 465 is not supported
+SMTP_USER=...
+SMTP_PASSWORD=...
+SMTP_FROM=alerts@example.com
+NIGHTJAR_CLIENT_IP_HEADER=CF-Connecting-IP   # behind Cloudflare; otherwise all visitors share one rate limit
+```
+
+Every port listens on localhost only, so put a tunnel or a TLS proxy in front of `WEB_PORT`. After the first start, add
+an email channel under Settings and press "Send test".
+
 ## Architecture
 
 ```
@@ -55,11 +71,11 @@ A monitor has `name`, `type`, `target`, `interval_s` (min 10, default 60), `time
 
 | type | target format | `config` keys |
 | --- | --- | --- |
-| `http` | full URL (`http://` or `https://`) | `method` (default `GET`), `expected_status` (list of ints; default "2xx/3xx"), `keyword` (must appear in the body), `headers` (object) |
+| `http` | full URL (`http://` or `https://`) | `method` (default `GET`), `expected_status` (a number or a list; default 200-399), `keyword` (must appear in the body), `headers` (object) |
 | `tcp` | `host:port`, IPv6 as `[::1]:443` | — (connect success = up) |
 | `dns` | hostname | `record_type` (`A` default; also `AAAA`, `CNAME`, `MX`, `TXT`, `NS`), `expected` (must match one answer), `nameserver` |
 | `ssl` | `host` or `host:port` (default 443) | `warn_days` (default `14`) — down if the cert is invalid or expires within that window |
-| `push` | label only (optional) | `token` (generated if absent), `grace_s` (default `60`) — passive: down if no heartbeat within `interval_s + grace_s` |
+| `push` | label only (optional) | `token` (generated; kept when a later config leaves it out, `""` makes a new one), `grace_s` (default `60`) — passive: down if no heartbeat within `interval_s + grace_s` |
 
 Keys shared by every type:
 
@@ -110,8 +126,8 @@ written per request.
 | GET | `/incidents/{id}` | |
 | POST | `/incidents/{id}/ack` | marks acknowledged |
 
-An incident opens on the first failed check and resolves on the next success; that transition is what
-fires notifications.
+An incident opens on the first failed check and resolves on the next success. The change is saved first, then
+notifications go out.
 
 ### Notification channels
 | Method | Path | Notes |

@@ -1,14 +1,27 @@
 name: nightjar
 
-x-app: &app
-  build: ./api
+# Docker keeps container logs forever unless told otherwise.
+x-service: &service
   restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+x-app: &app
+  <<: *service
+  build: ./api
   mem_limit: 96m
   environment: &app-env
     DATABASE_URL: postgresql://nightjar:nightjar@db:5432/nightjar
     GOMEMLIMIT: 72MiB
-    SMTP_HOST: mailpit
-    SMTP_PORT: "1025"
+    # Without SMTP_HOST in .env, mail only reaches Mailpit on this machine.
+    SMTP_HOST: ${SMTP_HOST:-mailpit}
+    SMTP_PORT: ${SMTP_PORT:-1025}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_FROM: ${SMTP_FROM:-}
+    RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-}
+    RETENTION_DAYS: ${RETENTION_DAYS:-}
+    INCIDENT_RETENTION_DAYS: ${INCIDENT_RETENTION_DAYS:-}
+    AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-}
     WORKER_TICK_S: "5"
     CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
     CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
@@ -16,8 +29,8 @@ x-app: &app
 
 services:
   db:
+    <<: *service
     image: postgres:17-alpine
-    restart: unless-stopped
     # Sized for a small VPS: Postgres is the largest process here.
     command: postgres -c shared_buffers=48MB -c max_connections=30 -c work_mem=2MB -c maintenance_work_mem=32MB
     mem_limit: 256m
@@ -27,7 +40,8 @@ services:
       POSTGRES_DB: nightjar
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nightjar"]
+      # Over TCP: the temporary server of the first start only listens on the socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "nightjar"]
       interval: 5s
       retries: 20
 
@@ -53,16 +67,16 @@ services:
       db: { condition: service_healthy }
 
   web:
+    <<: *service
     build: ./web
-    restart: unless-stopped
     mem_limit: 48m
     ports: ["127.0.0.1:${WEB_PORT:-8088}:80"]
     depends_on:
       api: { condition: service_healthy }
 
   mailpit:
+    <<: *service
     image: axllent/mailpit:latest
-    restart: unless-stopped
     mem_limit: 64m
     ports: ["127.0.0.1:${MAIL_PORT:-8025}:8025"]
 

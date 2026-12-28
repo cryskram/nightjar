@@ -20,9 +20,9 @@ Several agents work in THIS SAME CHECKOUT at the same time. Follow these rules e
 - `api/main.go`: subcommands; calls each package's `Register(*core.App)`.
 - `api/internal/core`: read all of it first, it is short.
   - `db.go`: `Q` (pool or transaction), `Tx`, `All[T]`, `One[T]`, `Now`, `Env`, `EnvInt`. `schema.sql` has every table.
-  - `models.go`: `Monitor`, `Incident`, `Channel`, their column lists, `Outcome`, `GetMonitor` (404 when missing).
+  - `models.go`: `Monitor`, `Incident`, `Channel`, their column lists, `Outcome`, `GetMonitor` (404 when missing), `Current`, `Pct`, `IsPublic`.
   - `http.go`: `App.Handle`, `JSON`, `Err`, `Decode`, `Body`, `PathID` (path value `{id}`), `QueryInt/Bool/Time`, `ParseTime`.
-  - `app.go`: `App`, `Job`, `OnResult`, `OnIncident`, `EmitIncident`, `RecordResult`, `Checks`, `Notifiers`, `Suppressors`.
+  - `app.go`: `App`, `Job`, `OnResult`, `OnIncident`, `EmitIncident`, `RecordResult` (own transaction, then alerts), `Checks`, `Notifiers`, `Suppressors`.
 - `api/internal/httpd`: API keys, rate limit, audit, access log. `api/internal/status`: the public status.
 - `web/`: the public page at `/`, the owner's pages under `/admin/`.
 
