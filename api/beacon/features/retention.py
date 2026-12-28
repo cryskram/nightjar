@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db, utcnow
 from ..jobs import job
 from ..models import CheckResult, Incident
+from .dailyuptime import rollup
 
 log = logging.getLogger("beacon.retention")
 router = APIRouter(tags=["retention"])
@@ -31,6 +32,7 @@ def incident_retention_days() -> int:
 def prune(db: Session, now: datetime | None = None) -> dict[str, int]:
     """Delete expired check results and resolved incidents (bulk DELETE). Caller commits."""
     now = now or utcnow()
+    rollup(db, now)  # keep the daily totals before their raw checks go
     check_cutoff = now - timedelta(days=retention_days())
     incident_cutoff = now - timedelta(days=incident_retention_days())
     results = db.execute(delete(CheckResult).where(CheckResult.ts < check_cutoff)).rowcount or 0
