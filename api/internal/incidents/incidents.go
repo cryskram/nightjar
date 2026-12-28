@@ -48,18 +48,16 @@ func (row incidentRow) out(now time.Time) IncidentOut {
 }
 
 func Register(a *core.App) {
-	a.OnResult(func(ctx context.Context, q core.Q, m *core.Monitor, o core.Outcome, now time.Time) error {
-		return onResult(a, ctx, q, m, o, now)
-	})
+	a.OnResult(onResult)
 	a.Handle("GET /api/incidents", listIncidents(a))
 	a.Handle("GET /api/incidents/{id}", getIncident(a))
 	a.Handle("POST /api/incidents/{id}/ack", ackIncident(a))
 }
 
-func onResult(a *core.App, ctx context.Context, q core.Q, m *core.Monitor, o core.Outcome, now time.Time) error {
+func onResult(ctx context.Context, q core.Q, m *core.Monitor, o core.Outcome, now time.Time) (*core.Change, error) {
 	inc, found, err := openIncident(ctx, q, m.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !o.OK && !found {
 		cause := o.Error
@@ -69,19 +67,13 @@ func onResult(a *core.App, ctx context.Context, q core.Q, m *core.Monitor, o cor
 		created, err := core.One[core.Incident](ctx, q, `INSERT INTO incidents
 			(monitor_id, started_at, cause, acknowledged) VALUES ($1, $2, $3, false)
 			RETURNING `+core.IncidentCols, m.ID, now, cause)
-		if err != nil {
-			return err
-		}
-		a.EmitIncident(ctx, q, core.IncidentOpened, m, &created)
+		return &core.Change{Event: core.IncidentOpened, Incident: &created}, err
 	} else if o.OK && found {
 		resolved, err := core.One[core.Incident](ctx, q,
 			"UPDATE incidents SET resolved_at = $2 WHERE id = $1 RETURNING "+core.IncidentCols, inc.ID, now)
-		if err != nil {
-			return err
-		}
-		a.EmitIncident(ctx, q, core.IncidentResolved, m, &resolved)
+		return &core.Change{Event: core.IncidentResolved, Incident: &resolved}, err
 	}
-	return nil
+	return nil, nil
 }
 
 func openIncident(ctx context.Context, q core.Q, monitorID int) (core.Incident, bool, error) {

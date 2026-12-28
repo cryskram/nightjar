@@ -181,7 +181,7 @@ func resolveTexts(ctx context.Context, r *net.Resolver, target, rdtype string) (
 		if err != nil {
 			return nil, err
 		}
-		if name == "" {
+		if name == "" || normDNS(name) == normDNS(target) { // Go answers with the name itself when there is no CNAME
 			return nil, nil
 		}
 		return []string{withDot(name)}, nil

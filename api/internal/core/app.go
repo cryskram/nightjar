@@ -20,9 +20,16 @@ type (
 	CheckFunc    func(ctx context.Context, m *Monitor) Outcome
 	NotifyFunc   func(ctx context.Context, config, message map[string]any) error
 	SuppressFunc func(ctx context.Context, q Q, m *Monitor) (bool, error)
-	ResultFunc   func(ctx context.Context, q Q, m *Monitor, o Outcome, now time.Time) error
-	IncidentFunc func(ctx context.Context, q Q, event string, m *Monitor, i *Incident) error
+	IncidentFunc func(ctx context.Context, event string, m *Monitor, i *Incident) error
+	// ResultFunc runs inside the result's transaction. A Change it returns is announced after the commit.
+	ResultFunc func(ctx context.Context, q Q, m *Monitor, o Outcome, now time.Time) (*Change, error)
 )
+
+// Change is an incident that a result opened or resolved.
+type Change struct {
+	Event    string
+	Incident *Incident
+}
 
 type job struct {
 	name  string
@@ -53,43 +60,67 @@ func (a *App) Job(name string, every time.Duration, fn func(context.Context, Q) 
 	a.jobs = append(a.jobs, &job{name: name, every: every, run: fn})
 }
 
-// OnResult runs after every stored check. m.Status is already the new status.
+// OnResult runs with every stored check. m.Status is already the new status.
 func (a *App) OnResult(fn ResultFunc)     { a.onResult = append(a.onResult, fn) }
 func (a *App) OnIncident(fn IncidentFunc) { a.onIncident = append(a.onIncident, fn) }
 
-func (a *App) EmitIncident(ctx context.Context, q Q, event string, m *Monitor, i *Incident) {
+func (a *App) EmitIncident(ctx context.Context, event string, m *Monitor, i *Incident) {
 	for _, fn := range a.onIncident {
-		isolate(ctx, q, event, func(q Q) error { return fn(ctx, q, event, m, i) })
+		if err := fn(ctx, event, m, i); err != nil {
+			slog.Error("subscriber failed", "event", event, "err", err)
+		}
 	}
 }
 
-// isolate runs a subscriber in a savepoint, so its failure cannot undo the check result.
-func isolate(ctx context.Context, q Q, name string, fn func(Q) error) {
-	if err := Tx(ctx, q, fn); err != nil {
-		slog.Error("subscriber failed", "event", name, "err", err)
+// RecordResult stores one outcome and updates the monitor, then announces the incidents that changed.
+func (a *App) RecordResult(ctx context.Context, m *Monitor, o Outcome, now time.Time) error {
+	var changes []*Change
+	if err := Tx(ctx, a.DB, func(q Q) (err error) {
+		changes, err = a.store(ctx, q, m, o, now)
+		return err
+	}); err != nil {
+		return err
 	}
+	// Alerts go out after the commit: a slow mail server must not hold a row lock, and a caller that hangs up must not lose them.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	for _, c := range changes {
+		a.EmitIncident(ctx, c.Event, m, c.Incident)
+	}
+	return nil
 }
 
-// RecordResult stores one outcome, updates the monitor and tells subscribers. Call it inside a transaction.
-func (a *App) RecordResult(ctx context.Context, q Q, m *Monitor, o Outcome, now time.Time) error {
+func (a *App) store(ctx context.Context, q Q, m *Monitor, o Outcome, now time.Time) ([]*Change, error) {
+	o.Error = Clip(o.Error, 2000)
 	status := "down"
 	if o.OK {
 		status = "up"
 	}
 	// The update comes first: its row lock stops two processes from opening the same incident twice.
 	if _, err := q.Exec(ctx, "UPDATE monitors SET status = $2, last_checked_at = $3 WHERE id = $1", m.ID, status, now); err != nil {
-		return err
+		return nil, err
 	}
 	_, err := q.Exec(ctx, `INSERT INTO check_results (monitor_id, ts, ok, latency_ms, status_code, error)
 		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''))`, m.ID, now, o.OK, o.LatencyMS, o.StatusCode, o.Error)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	m.Status, m.LastCheckedAt = status, &now
+	var changes []*Change
 	for _, fn := range a.onResult {
-		isolate(ctx, q, "check.completed", func(q Q) error { return fn(ctx, q, m, o, now) })
+		var c *Change
+		// A savepoint, so a failing subscriber cannot undo the check result.
+		err := Tx(ctx, q, func(q Q) (err error) {
+			c, err = fn(ctx, q, m, o, now)
+			return err
+		})
+		if err != nil {
+			slog.Error("subscriber failed", "event", "check.completed", "err", err)
+		} else if c != nil {
+			changes = append(changes, c)
+		}
 	}
-	return nil
+	return changes, nil
 }
 
 func (a *App) runCheck(ctx context.Context, m *Monitor) (o Outcome) {
@@ -121,7 +152,7 @@ func (a *App) RunDueChecks(ctx context.Context, now time.Time) error {
 			if ctx.Err() != nil {
 				return // shutting down: a cancelled check says nothing about the site
 			}
-			if err := Tx(ctx, a.DB, func(q Q) error { return a.RecordResult(ctx, q, &m, o, now) }); err != nil {
+			if err := a.RecordResult(ctx, &m, o, now); err != nil {
 				slog.Error("result not stored", "monitor", m.ID, "err", err)
 			}
 		})

@@ -95,7 +95,7 @@ func Register(a *core.App) {
 		if err != nil {
 			return err
 		}
-		var in channelPatch
+		var in channelIn
 		if err := core.Decode(w, r, &in); err != nil {
 			return err
 		}
@@ -165,7 +165,7 @@ func Register(a *core.App) {
 			},
 			"text": "[TEST] " + c.Name,
 		}
-		ok, errStr, err := deliverOne(r.Context(), a, a.DB, c, "test", message)
+		ok, errStr, err := deliverOne(r.Context(), a, c, "test", message)
 		if err != nil {
 			return err
 		}
@@ -185,9 +185,9 @@ func Register(a *core.App) {
 		return core.JSON(w, 200, rows)
 	})
 
-	a.OnIncident(func(ctx context.Context, q core.Q, event string, m *core.Monitor, i *core.Incident) error {
+	a.OnIncident(func(ctx context.Context, event string, m *core.Monitor, i *core.Incident) error {
 		for _, sup := range a.Suppressors {
-			suppressed, err := sup(ctx, q, m)
+			suppressed, err := sup(ctx, a.DB, m)
 			if err != nil {
 				slog.Error("suppressor failed", "err", err)
 				continue
@@ -196,7 +196,7 @@ func Register(a *core.App) {
 				return nil
 			}
 		}
-		channels, err := core.All[core.Channel](ctx, q,
+		channels, err := core.All[core.Channel](ctx, a.DB,
 			"SELECT "+core.ChannelCols+" FROM notification_channels WHERE enabled ORDER BY id")
 		if err != nil {
 			return err
@@ -206,7 +206,7 @@ func Register(a *core.App) {
 		}
 		message := buildMessage(event, m, i)
 		for j := range channels {
-			if _, _, err := deliverOne(ctx, a, q, &channels[j], event, message); err != nil {
+			if _, _, err := deliverOne(ctx, a, &channels[j], event, message); err != nil {
 				slog.Error("delivery not stored", "channel", channels[j].ID, "err", err)
 			}
 		}
@@ -215,13 +215,6 @@ func Register(a *core.App) {
 }
 
 type channelIn struct {
-	Name    *string         `json:"name"`
-	Type    *string         `json:"type"`
-	Config  json.RawMessage `json:"config"`
-	Enabled *bool           `json:"enabled"`
-}
-
-type channelPatch struct {
 	Name    *string         `json:"name"`
 	Type    *string         `json:"type"`
 	Config  json.RawMessage `json:"config"`
@@ -368,7 +361,7 @@ func buildMessage(event string, m *core.Monitor, i *core.Incident) map[string]an
 }
 
 // deliverOne sends to one channel and stores the outcome; a failed send is not an error.
-func deliverOne(ctx context.Context, a *core.App, q core.Q, c *core.Channel, event string, message map[string]any) (bool, any, error) {
+func deliverOne(ctx context.Context, a *core.App, c *core.Channel, event string, message map[string]any) (bool, any, error) {
 	ok := true
 	var errStr any
 	if notifier, exists := a.Notifiers[c.Type]; !exists {
@@ -376,12 +369,9 @@ func deliverOne(ctx context.Context, a *core.App, q core.Q, c *core.Channel, eve
 		errStr = "unknown notifier: " + c.Type
 	} else if err := notifier(ctx, c.Config, message); err != nil {
 		ok = false
-		errStr = err.Error()
+		errStr = core.Clip(err.Error(), 2000)
 	}
-	err := core.Tx(ctx, q, func(q core.Q) error {
-		_, err := q.Exec(ctx, `INSERT INTO notification_log (channel_id, event, ok, error, ts)
-			VALUES ($1, $2, $3, $4, $5)`, c.ID, event, ok, errStr, core.Now())
-		return err
-	})
+	_, err := a.DB.Exec(ctx, `INSERT INTO notification_log (channel_id, event, ok, error, ts)
+		VALUES ($1, $2, $3, $4, $5)`, c.ID, event, ok, errStr, core.Now())
 	return ok, errStr, err
 }

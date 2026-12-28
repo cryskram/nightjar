@@ -74,9 +74,6 @@ func listTags(a *core.App) func(http.ResponseWriter, *http.Request) error {
 		if err != nil {
 			return err
 		}
-		if rows == nil {
-			rows = []TagSummary{}
-		}
 		return core.JSON(w, 200, rows)
 	}
 }
@@ -89,9 +86,6 @@ func monitorsForTag(a *core.App) func(http.ResponseWriter, *http.Request) error 
 			WHERE mt.tag = $1 ORDER BY m.id`, tag)
 		if err != nil {
 			return err
-		}
-		if rows == nil {
-			rows = []TagMonitor{}
 		}
 		return core.JSON(w, 200, rows)
 	}

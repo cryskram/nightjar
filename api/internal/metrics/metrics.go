@@ -88,7 +88,7 @@ func Register(a *core.App) {
 		}
 		ctx := r.Context()
 		monitors, err := core.All[monitor](ctx, a.DB, `
-			SELECT m.id, m.name, m.type, m.status, m.last_checked_at, l.latency_ms
+			SELECT m.id, m.name, m.type, CASE WHEN m.enabled THEN m.status ELSE 'unknown' END AS status, m.last_checked_at, l.latency_ms
 			FROM monitors m
 			LEFT JOIN LATERAL (
 				SELECT latency_ms FROM check_results
@@ -101,7 +101,8 @@ func Register(a *core.App) {
 			return err
 		}
 		var openIncidents int64
-		if err := a.DB.QueryRow(ctx, "SELECT count(*) FROM incidents WHERE resolved_at IS NULL").Scan(&openIncidents); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM incidents i
+			JOIN monitors m ON m.id = i.monitor_id WHERE i.resolved_at IS NULL AND m.enabled`).Scan(&openIncidents); err != nil {
 			return err
 		}
 
@@ -114,7 +115,7 @@ func Register(a *core.App) {
 			labels[i] = fmt.Sprintf(`{id="%d",name="%s",type="%s"}`, m.ID, escapeLabel(m.Name), escapeLabel(m.Type))
 		}
 
-		help("nightjar_monitor_up", "1 when the monitor is up, 0 when it is down (unknown monitors are omitted).")
+		help("nightjar_monitor_up", "1 when the monitor is up, 0 when it is down (unknown and paused monitors are omitted).")
 		typ("nightjar_monitor_up", "gauge")
 		for i, m := range monitors {
 			if m.Status == "up" {

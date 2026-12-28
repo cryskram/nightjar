@@ -109,7 +109,7 @@ func (s statusList) format() string {
 	return "[" + strings.Join(parts, ", ") + "]"
 }
 
-// expectedStatuses accepts the []any of float64 that JSON decoding produces.
+// expectedStatuses accepts a list of numbers or a single one.
 func expectedStatuses(v any) statusList {
 	var out statusList
 	switch list := v.(type) {
@@ -119,14 +119,8 @@ func expectedStatuses(v any) statusList {
 				out = append(out, int(f))
 			}
 		}
-	case []int:
-		out = append(out, list...)
-	case []float64:
-		for _, f := range list {
-			out = append(out, int(f))
-		}
-	case []float32:
-		for _, f := range list {
+	default:
+		if f, ok := numValue(v); ok {
 			out = append(out, int(f))
 		}
 	}

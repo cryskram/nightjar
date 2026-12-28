@@ -46,12 +46,8 @@ func registerAudit(a *core.App) {
 	})
 }
 
-func clip(s string, max int) string {
-	r := []rune(strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), ""))
-	return string(r[:min(len(r), max)])
-}
-
-// audit stores every request that can change something, including refused ones.
+// audit stores every request that can change something, except those without a valid key:
+// they changed nothing, and storing them would let strangers fill the disk. The access log has them.
 func audit(a *core.App, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -65,12 +61,15 @@ func audit(a *core.App, next http.Handler) http.Handler {
 			return
 		}
 		in := info(r)
+		if in.status == 401 {
+			return
+		}
 		// The change already happened, so record it even when the client has gone.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 		defer cancel()
 		_, err := a.DB.Exec(ctx, `INSERT INTO audit_log (ts, method, path, status_code, actor, client_ip, duration_ms)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, core.Now(), r.Method, clip(r.URL.Path, 2000), in.status, in.keyName,
-			clip(clientIP(r), 255), float64(time.Since(start).Microseconds())/1000)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`, core.Now(), r.Method, core.Clip(r.URL.Path, 2000), in.status, in.keyName,
+			core.Clip(clientIP(r), 255), float64(time.Since(start).Microseconds())/1000)
 		if err != nil {
 			slog.Error("audit entry not stored", "err", err)
 		}

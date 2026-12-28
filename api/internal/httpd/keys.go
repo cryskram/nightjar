@@ -104,7 +104,7 @@ func publicBadge(ctx context.Context, q core.Q, path string) bool {
 	}
 	id, _ := strconv.Atoi(m[1])
 	var public bool
-	err := q.QueryRow(ctx, "SELECT enabled AND config->>'public' = 'true' FROM monitors WHERE id = $1", id).Scan(&public)
+	err := q.QueryRow(ctx, "SELECT "+core.IsPublic+" FROM monitors WHERE id = $1", id).Scan(&public)
 	return err == nil && public
 }
 

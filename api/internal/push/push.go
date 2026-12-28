@@ -21,8 +21,8 @@ func Register(a *core.App) {
 	a.Handle("POST /api/push/{token}", func(w http.ResponseWriter, r *http.Request) error {
 		return heartbeat(a, w, r)
 	})
-	a.Job("overdue_push_sweep", 15*time.Second, func(ctx context.Context, q core.Q) error {
-		return overduePushSweep(a, ctx, q, core.Now())
+	a.Job("overdue_push_sweep", 15*time.Second, func(ctx context.Context, _ core.Q) error {
+		return overduePushSweep(a, ctx, core.Now())
 	})
 }
 
@@ -52,19 +52,16 @@ func heartbeat(a *core.App, w http.ResponseWriter, r *http.Request) error {
 	if status == "down" {
 		outcome.Error = r.URL.Query().Get("msg")
 	}
-	now := core.Now()
-	if err := core.Tx(r.Context(), a.DB, func(q core.Q) error {
-		return a.RecordResult(r.Context(), q, &m, outcome, now)
-	}); err != nil {
+	if err := a.RecordResult(r.Context(), &m, outcome, core.Now()); err != nil {
 		return err
 	}
 	return core.JSON(w, http.StatusOK, heartbeatResponse{OK: true, MonitorID: m.ID})
 }
 
 // overduePushSweep marks push monitors down when no heartbeat arrived within
-// interval_s + grace_s (default grace 60s). The job framework wraps it in a transaction.
-func overduePushSweep(a *core.App, ctx context.Context, q core.Q, now time.Time) error {
-	monitors, err := core.All[core.Monitor](ctx, q, "SELECT "+core.MonitorCols+
+// interval_s + grace_s (default grace 60s). Each result commits on its own.
+func overduePushSweep(a *core.App, ctx context.Context, now time.Time) error {
+	monitors, err := core.All[core.Monitor](ctx, a.DB, "SELECT "+core.MonitorCols+
 		" FROM monitors WHERE type = 'push' AND enabled ORDER BY id")
 	if err != nil {
 		return err
@@ -82,7 +79,7 @@ func overduePushSweep(a *core.App, ctx context.Context, q core.Q, now time.Time)
 		silent := now.Sub(reference).Seconds()
 		if silent > limit {
 			outcome := core.Outcome{OK: false, Error: fmt.Sprintf("no heartbeat for %ds", int(silent))}
-			if err := a.RecordResult(ctx, q, m, outcome, now); err != nil {
+			if err := a.RecordResult(ctx, m, outcome, now); err != nil {
 				return err
 			}
 		}

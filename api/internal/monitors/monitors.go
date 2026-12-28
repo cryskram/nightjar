@@ -14,7 +14,8 @@ import (
 	"github.com/cryskram/nightjar/internal/core"
 )
 
-var monitorTypes = map[string]bool{"http": true, "tcp": true, "dns": true, "ssl": true, "push": true}
+// Types are the monitor types an owner can create.
+var Types = map[string]bool{"http": true, "tcp": true, "dns": true, "ssl": true, "push": true}
 
 // ValidateTarget checks target for the monitor type and returns it normalized.
 func ValidateTarget(typ, target string) (string, error) {
@@ -62,14 +63,18 @@ func ValidateTarget(typ, target string) (string, error) {
 	return target, nil
 }
 
-// FinalizePush copies config and gives push monitors a token and a grace_s default.
-func FinalizePush(typ string, config map[string]any) map[string]any {
+// FinalizePush copies config and gives push monitors a token and a grace_s default. A config that does not
+// mention the token keeps the one in old, because jobs already call that URL. An empty token makes a new one.
+func FinalizePush(typ string, config, old map[string]any) map[string]any {
 	out := make(map[string]any, len(config)+2)
 	for k, v := range config {
 		out[k] = v
 	}
 	if typ != "push" {
 		return out
+	}
+	if _, ok := out["token"]; !ok {
+		out["token"] = old["token"]
 	}
 	if t, ok := out["token"].(string); !ok || t == "" {
 		out["token"] = newToken()
@@ -93,7 +98,7 @@ func Validate(m *core.Monitor) error {
 	if n := utf8.RuneCountInString(m.Name); n < 1 || n > 200 {
 		return core.Err(422, "name must be 1-200 characters")
 	}
-	if !monitorTypes[m.Type] {
+	if !Types[m.Type] {
 		return core.Err(422, "type must be http, tcp, dns, ssl or push")
 	}
 	target, err := ValidateTarget(m.Type, m.Target)
@@ -124,6 +129,16 @@ func Insert(ctx context.Context, q core.Q, m *core.Monitor) error {
 		(name, type, target, interval_s, timeout_s, enabled, config, status, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
 		m.Name, m.Type, m.Target, m.IntervalS, m.TimeoutS, m.Enabled, m.Config, m.Status, m.CreatedAt).Scan(&m.ID)
+}
+
+// Save stores the editable fields of an existing monitor and returns the new row. A resumed push monitor
+// gets a full interval to report: its last heartbeat dates from before the pause.
+func Save(ctx context.Context, q core.Q, m *core.Monitor) (core.Monitor, error) {
+	return core.One[core.Monitor](ctx, q, `UPDATE monitors SET name = $2, type = $3, target = $4, interval_s = $5,
+		timeout_s = $6, enabled = $7, config = $8,
+		last_checked_at = CASE WHEN type = 'push' AND $7 AND NOT enabled THEN $9 ELSE last_checked_at END
+		WHERE id = $1 RETURNING `+core.MonitorCols,
+		m.ID, m.Name, m.Type, m.Target, m.IntervalS, m.TimeoutS, m.Enabled, m.Config, core.Now())
 }
 
 func Register(a *core.App) {
@@ -180,9 +195,6 @@ func list(a *core.App) func(http.ResponseWriter, *http.Request) error {
 		if err != nil {
 			return err
 		}
-		if monitors == nil {
-			monitors = []core.Monitor{}
-		}
 		return core.JSON(w, 200, monitors)
 	}
 }
@@ -203,7 +215,7 @@ func create(a *core.App) func(http.ResponseWriter, *http.Request) error {
 		if err := Validate(&m); err != nil {
 			return err
 		}
-		m.Config = FinalizePush(m.Type, m.Config)
+		m.Config = FinalizePush(m.Type, m.Config, nil)
 		if err := Insert(r.Context(), a.DB, &m); err != nil {
 			return err
 		}
@@ -257,17 +269,15 @@ func update(a *core.App) func(http.ResponseWriter, *http.Request) error {
 		if in.Enabled != nil {
 			m.Enabled = *in.Enabled
 		}
+		old := m.Config
 		if in.Config != nil {
 			m.Config = *in.Config
 		}
 		if err := Validate(m); err != nil {
 			return err
 		}
-		m.Config = FinalizePush(m.Type, m.Config)
-		updated, err := core.One[core.Monitor](r.Context(), a.DB,
-			`UPDATE monitors SET name = $2, type = $3, target = $4, interval_s = $5,
-				timeout_s = $6, enabled = $7, config = $8 WHERE id = $1 RETURNING `+core.MonitorCols,
-			m.ID, m.Name, m.Type, m.Target, m.IntervalS, m.TimeoutS, m.Enabled, m.Config)
+		m.Config = FinalizePush(m.Type, m.Config, old)
+		updated, err := Save(r.Context(), a.DB, m)
 		if err != nil {
 			return err
 		}
@@ -298,14 +308,15 @@ func toggle(a *core.App, enabled bool) func(http.ResponseWriter, *http.Request) 
 		if err != nil {
 			return err
 		}
-		if _, err := core.GetMonitor(r.Context(), a.DB, id); err != nil {
-			return err
-		}
-		m, err := core.One[core.Monitor](r.Context(), a.DB,
-			"UPDATE monitors SET enabled = $2 WHERE id = $1 RETURNING "+core.MonitorCols, id, enabled)
+		m, err := core.GetMonitor(r.Context(), a.DB, id)
 		if err != nil {
 			return err
 		}
-		return core.JSON(w, 200, m)
+		m.Enabled = enabled
+		updated, err := Save(r.Context(), a.DB, m)
+		if err != nil {
+			return err
+		}
+		return core.JSON(w, 200, updated)
 	}
 }

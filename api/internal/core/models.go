@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -27,6 +28,32 @@ type Monitor struct {
 	Status        string         `db:"status" json:"status"`
 	LastCheckedAt *time.Time     `db:"last_checked_at" json:"last_checked_at"`
 	CreatedAt     time.Time      `db:"created_at" json:"created_at"`
+}
+
+// IsPublic is the SQL condition for monitors on the public page. The text "true" is not the switch.
+const IsPublic = "enabled AND json_typeof(config->'public') = 'boolean' AND config->>'public' = 'true'"
+
+// Current is the stored status, or unknown once checks have stopped arriving.
+func (m *Monitor) Current(now time.Time) string {
+	if m.Type == "push" && m.Status == "down" {
+		return "down" // the sweep records silence once, not every interval
+	}
+	if m.LastCheckedAt == nil || now.Sub(*m.LastCheckedAt) > time.Duration(3*m.IntervalS+60)*time.Second {
+		return "unknown"
+	}
+	return m.Status
+}
+
+// Pct is the uptime percentage with two decimals, nil without checks. It is 100 only when nothing failed.
+func Pct(up, checks int) *float64 {
+	if checks == 0 {
+		return nil
+	}
+	p := math.Round(float64(up)*10000/float64(checks)) / 100
+	if up < checks {
+		p = min(p, 99.99)
+	}
+	return &p
 }
 
 func (m *Monitor) Timeout() time.Duration { return time.Duration(m.TimeoutS * float64(time.Second)) }

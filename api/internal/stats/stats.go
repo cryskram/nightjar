@@ -1,8 +1,6 @@
 package stats
 
 import (
-	"context"
-	"errors"
 	"math"
 	"net/http"
 	"time"
@@ -22,27 +20,6 @@ func Register(a *core.App) {
 	a.Handle("GET /api/monitors/{id}/stats", monitorStats(a))
 	a.Handle("GET /api/monitors/{id}/history", monitorHistory(a))
 	a.Handle("GET /api/stats/summary", summary(a))
-}
-
-func round2(v float64) float64 { return math.RoundToEven(v*100) / 100 }
-
-func monitorOr404(ctx context.Context, q core.Q, id int) error {
-	if _, err := core.GetMonitor(ctx, q, id); err != nil {
-		var he *core.HTTPError
-		if errors.As(err, &he) && he.Status == 404 {
-			return core.Err(404, "Monitor not found")
-		}
-		return err
-	}
-	return nil
-}
-
-func uptimePct(up, checks int64) *float64 {
-	if checks == 0 {
-		return nil
-	}
-	v := round2(float64(up) * 100 / float64(checks))
-	return &v
 }
 
 func windowBounds(r *http.Request) (string, time.Time, time.Time, error) {
@@ -69,8 +46,8 @@ type latencyStats struct {
 
 type monitorStatsBody struct {
 	Window    string       `json:"window"`
-	Checks    int64        `json:"checks"`
-	UpChecks  int64        `json:"up_checks"`
+	Checks    int          `json:"checks"`
+	UpChecks  int          `json:"up_checks"`
 	UptimePct *float64     `json:"uptime_pct"`
 	Latency   latencyStats `json:"latency_ms"`
 }
@@ -86,12 +63,12 @@ func monitorStats(a *core.App) func(http.ResponseWriter, *http.Request) error {
 			return err
 		}
 		ctx := r.Context()
-		if err := monitorOr404(ctx, a.DB, id); err != nil {
+		if _, err := core.GetMonitor(ctx, a.DB, id); err != nil {
 			return err
 		}
-		var checks, up int64
-		if err := a.DB.QueryRow(ctx, `SELECT count(*)::bigint,
-			(count(*) FILTER (WHERE ok))::bigint
+		var checks, up int
+		if err := a.DB.QueryRow(ctx, `SELECT count(*),
+			(count(*) FILTER (WHERE ok))
 			FROM check_results
 			WHERE monitor_id = $1 AND ts >= $2 AND ts <= $3`, id, start, end).
 			Scan(&checks, &up); err != nil {
@@ -111,14 +88,14 @@ func monitorStats(a *core.App) func(http.ResponseWriter, *http.Request) error {
 		}
 		return core.JSON(w, 200, monitorStatsBody{
 			Window: window, Checks: checks, UpChecks: up,
-			UptimePct: uptimePct(up, checks), Latency: lat,
+			UptimePct: core.Pct(up, checks), Latency: lat,
 		})
 	}
 }
 
 type historyBucket struct {
 	Start        string   `json:"start"`
-	Checks       int64    `json:"checks"`
+	Checks       int      `json:"checks"`
 	UptimePct    *float64 `json:"uptime_pct"`
 	AvgLatencyMS *float64 `json:"avg_latency_ms"`
 }
@@ -138,13 +115,13 @@ func monitorHistory(a *core.App) func(http.ResponseWriter, *http.Request) error 
 			return err
 		}
 		ctx := r.Context()
-		if err := monitorOr404(ctx, a.DB, id); err != nil {
+		if _, err := core.GetMonitor(ctx, a.DB, id); err != nil {
 			return err
 		}
 		bucketSeconds := end.Sub(start).Seconds() / float64(buckets)
 		rows, err := a.DB.Query(ctx, `SELECT bucket,
-			count(*)::bigint,
-			(count(*) FILTER (WHERE ok))::bigint,
+			count(*),
+			(count(*) FILTER (WHERE ok)),
 			avg(latency_ms) FILTER (WHERE ok AND latency_ms IS NOT NULL)
 			FROM (
 				SELECT LEAST(FLOOR(EXTRACT(EPOCH FROM (ts - $2::timestamptz)) / $3::double precision), $4::double precision)::int AS bucket,
@@ -158,8 +135,8 @@ func monitorHistory(a *core.App) func(http.ResponseWriter, *http.Request) error 
 		}
 		defer rows.Close()
 		type agg struct {
-			checks int64
-			up     int64
+			checks int
+			up     int
 			avg    *float64
 		}
 		byBucket := map[int]agg{}
@@ -177,12 +154,12 @@ func monitorHistory(a *core.App) func(http.ResponseWriter, *http.Request) error 
 		out := make([]historyBucket, buckets)
 		totalMicros := end.Sub(start).Microseconds()
 		for i := range out {
-			offset := int64(math.RoundToEven(float64(totalMicros) * (float64(i) / float64(buckets))))
+			offset := int(math.RoundToEven(float64(totalMicros) * (float64(i) / float64(buckets))))
 			ag := byBucket[i]
 			out[i] = historyBucket{
 				Start:        core.ISO(start.Add(time.Duration(offset) * time.Microsecond)),
 				Checks:       ag.checks,
-				UptimePct:    uptimePct(ag.up, ag.checks),
+				UptimePct:    core.Pct(ag.up, ag.checks),
 				AvgLatencyMS: ag.avg,
 			}
 		}
@@ -191,18 +168,18 @@ func monitorHistory(a *core.App) func(http.ResponseWriter, *http.Request) error 
 }
 
 type summaryBody struct {
-	Monitors      int64    `json:"monitors"`
-	Up            int64    `json:"up"`
-	Down          int64    `json:"down"`
-	Unknown       int64    `json:"unknown"`
-	OpenIncidents int64    `json:"open_incidents"`
+	Monitors      int      `json:"monitors"`
+	Up            int      `json:"up"`
+	Down          int      `json:"down"`
+	Unknown       int      `json:"unknown"`
+	OpenIncidents int      `json:"open_incidents"`
 	UptimePct24h  *float64 `json:"uptime_pct_24h"`
 }
 
 func summary(a *core.App) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		ctx := r.Context()
-		rows, err := a.DB.Query(ctx, "SELECT status, count(*)::bigint FROM monitors GROUP BY status")
+		rows, err := a.DB.Query(ctx, "SELECT CASE WHEN enabled THEN status ELSE 'paused' END, count(*) FROM monitors GROUP BY 1")
 		if err != nil {
 			return err
 		}
@@ -210,7 +187,7 @@ func summary(a *core.App) func(http.ResponseWriter, *http.Request) error {
 		var b summaryBody
 		for rows.Next() {
 			var status string
-			var n int64
+			var n int
 			if err := rows.Scan(&status, &n); err != nil {
 				return err
 			}
@@ -228,17 +205,18 @@ func summary(a *core.App) func(http.ResponseWriter, *http.Request) error {
 			return err
 		}
 		now := utcnow()
-		var checks, up int64
-		if err := a.DB.QueryRow(ctx, `SELECT count(*)::bigint,
-			(count(*) FILTER (WHERE ok))::bigint
+		var checks, up int
+		if err := a.DB.QueryRow(ctx, `SELECT count(*),
+			(count(*) FILTER (WHERE ok))
 			FROM check_results WHERE ts >= $1 AND ts <= $2`, now.Add(-24*time.Hour), now).
 			Scan(&checks, &up); err != nil {
 			return err
 		}
-		if err := a.DB.QueryRow(ctx, "SELECT count(*) FROM incidents WHERE resolved_at IS NULL").Scan(&b.OpenIncidents); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM incidents i JOIN monitors m ON m.id = i.monitor_id
+			WHERE i.resolved_at IS NULL AND m.enabled`).Scan(&b.OpenIncidents); err != nil {
 			return err
 		}
-		b.UptimePct24h = uptimePct(up, checks)
+		b.UptimePct24h = core.Pct(up, checks)
 		return core.JSON(w, 200, b)
 	}
 }

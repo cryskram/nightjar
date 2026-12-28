@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"html"
 	"net"
@@ -35,8 +34,11 @@ func emailFacts(message map[string]any) (string, []fact) {
 	mon := messageMap(message, "monitor")
 	inc := messageMap(message, "incident")
 	state := "RECOVERED"
-	if messageString(message, "event") == core.IncidentOpened {
+	switch messageString(message, "event") {
+	case core.IncidentOpened:
 		state = "DOWN"
+	case "test":
+		state = "TEST"
 	}
 	orNA := func(s string) string {
 		if s == "" {
@@ -85,7 +87,8 @@ func encodeSubject(s string) string {
 }
 
 func encodePart(body string) (string, string) {
-	if !strings.ContainsFunc(body, func(r rune) bool { return r > 126 }) {
+	// Mail servers may refuse lines over 998 characters, and a target alone can be longer.
+	if len(body) < 900 && !strings.ContainsFunc(body, func(r rune) bool { return r > 126 }) {
 		return "7bit", body
 	}
 	encoded := base64.StdEncoding.EncodeToString([]byte(body))
@@ -99,13 +102,8 @@ func encodePart(body string) (string, string) {
 }
 
 func buildEmail(from string, to []string, subject string, rows []fact) string {
-	var boundary string
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err == nil {
-		boundary = hex.EncodeToString(raw[:])
-	} else {
-		boundary = strconv.FormatInt(time.Now().UnixNano(), 16)
-	}
+	boundary := rand.Text()
+	domain := strings.Trim(from[strings.LastIndex(from, "@")+1:], "<> ")
 	var plain strings.Builder
 	for _, r := range rows {
 		fmt.Fprintf(&plain, "%s: %s\n", r.key, r.val)
@@ -120,7 +118,8 @@ func buildEmail(from string, to []string, subject string, rows []fact) string {
 	plainEnc, plainBody := encodePart(plain.String())
 	htmlEnc, htmlPart := encodePart(htmlBody.String())
 	var b strings.Builder
-	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%q\r\n\r\n", from, strings.Join(to, ", "), encodeSubject(subject), boundary)
+	fmt.Fprintf(&b, "Date: %s\r\nMessage-ID: <%s@%s>\r\nFrom: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%q\r\n\r\n",
+		time.Now().Format(time.RFC1123Z), rand.Text(), domain, from, strings.Join(to, ", "), encodeSubject(subject), boundary)
 	fmt.Fprintf(&b, "--%s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: %s\r\n\r\n%s\r\n", boundary, plainEnc, plainBody)
 	fmt.Fprintf(&b, "--%s\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: %s\r\n\r\n%s\r\n--%s--\r\n", boundary, htmlEnc, htmlPart, boundary)
 	return b.String()
@@ -142,7 +141,7 @@ func sendEmail(ctx context.Context, config, message map[string]any) error {
 	if subject == "" {
 		subject = fmt.Sprintf("[%s] %s", state, rows[0].val)
 	}
-	subject = sanitizeHeader(subject)
+	subject = core.Clip(sanitizeHeader(subject), 150)
 	from := sanitizeHeader(core.Env("SMTP_FROM", "nightjar@localhost"))
 	host := core.Env("SMTP_HOST", "localhost")
 	port := core.EnvInt("SMTP_PORT", 1025)
@@ -155,22 +154,13 @@ func sendEmail(ctx context.Context, config, message map[string]any) error {
 	if err != nil {
 		return err
 	}
-	if !deadline.IsZero() {
-		conn.SetDeadline(deadline)
-	}
+	conn.SetDeadline(deadline)
 	client, err := smtp.NewClient(conn, host)
 	if err != nil {
 		conn.Close()
 		return err
 	}
 	defer client.Close()
-	if err := conn.SetDeadline(deadline); err != nil && !deadline.IsZero() {
-		return err
-	}
-	toHeader := make([]string, len(to))
-	for i, addr := range to {
-		toHeader[i] = sanitizeHeader(addr)
-	}
 	if user := core.Env("SMTP_USER", ""); user != "" {
 		cfg := emailTLSConfig
 		if cfg == nil {
@@ -195,11 +185,12 @@ func sendEmail(ctx context.Context, config, message map[string]any) error {
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write([]byte(buildEmail(from, toHeader, subject, rows))); err != nil {
+	if _, err := w.Write([]byte(buildEmail(from, to, subject, rows))); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return client.Quit()
+	client.Quit() // the server already accepted the message
+	return nil
 }

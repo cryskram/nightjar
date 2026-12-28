@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,6 +35,7 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 		return nil, err
 	}
 	cfg.MaxConns = 4
+	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC" // casts between date and timestamptz follow the session zone
 	db, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -79,6 +81,12 @@ func One[T any](ctx context.Context, q Q, sql string, args ...any) (T, error) {
 
 // Now is the current time at the precision Postgres stores.
 func Now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
+
+// Clip makes s storable as Postgres text of at most max characters.
+func Clip(s string, max int) string {
+	r := []rune(strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), ""))
+	return string(r[:min(len(r), max)])
+}
 
 func Env(name, fallback string) string {
 	if v := os.Getenv(name); v != "" {

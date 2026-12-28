@@ -1,10 +1,7 @@
 package badges
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -72,19 +69,6 @@ func uptimeColor(pct float64) string {
 	return colors["red"]
 }
 
-func round2(v float64) float64 { return math.RoundToEven(v*100) / 100 }
-
-func exists(ctx context.Context, q core.Q, id int) error {
-	if _, err := core.GetMonitor(ctx, q, id); err != nil {
-		var he *core.HTTPError
-		if errors.As(err, &he) && he.Status == 404 {
-			return core.Err(404, "Monitor not found")
-		}
-		return err
-	}
-	return nil
-}
-
 func uptimeBadge(a *core.App) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		id, err := core.PathID(r)
@@ -104,22 +88,22 @@ func uptimeBadge(a *core.App) func(http.ResponseWriter, *http.Request) error {
 			label = "uptime"
 		}
 		ctx := r.Context()
-		if err := exists(ctx, a.DB, id); err != nil {
+		if _, err := core.GetMonitor(ctx, a.DB, id); err != nil {
 			return err
 		}
 		since := utcnow().Add(-d)
-		var checks, up int64
-		if err := a.DB.QueryRow(ctx, `SELECT count(*)::bigint,
-			(count(*) FILTER (WHERE ok))::bigint
+		var checks, up int
+		if err := a.DB.QueryRow(ctx, `SELECT count(*),
+			(count(*) FILTER (WHERE ok))
 			FROM check_results WHERE monitor_id = $1 AND ts >= $2`, id, since).
 			Scan(&checks, &up); err != nil {
 			return err
 		}
-		if checks == 0 {
+		pct := core.Pct(up, checks)
+		if pct == nil {
 			return writeBadge(w, label, "n/a", colors["grey"])
 		}
-		pct := round2(float64(up) * 100 / float64(checks))
-		return writeBadge(w, label, fmt.Sprintf("%.2f%%", pct), uptimeColor(pct))
+		return writeBadge(w, label, fmt.Sprintf("%.2f%%", *pct), uptimeColor(*pct))
 	}
 }
 
@@ -135,16 +119,12 @@ func statusBadge(a *core.App) func(http.ResponseWriter, *http.Request) error {
 		}
 		m, err := core.GetMonitor(r.Context(), a.DB, id)
 		if err != nil {
-			var he *core.HTTPError
-			if errors.As(err, &he) && he.Status == 404 {
-				return core.Err(404, "Monitor not found")
-			}
 			return err
 		}
-		fill := colors["grey"]
-		if c, ok := map[string]string{"up": colors["green"], "down": colors["red"]}[m.Status]; ok {
+		status, fill := m.Current(utcnow()), colors["grey"]
+		if c, ok := map[string]string{"up": colors["green"], "down": colors["red"]}[status]; ok {
 			fill = c
 		}
-		return writeBadge(w, label, m.Status, fill)
+		return writeBadge(w, label, status, fill)
 	}
 }

@@ -96,22 +96,6 @@ func Register(a *core.App) {
 	})
 }
 
-func pct(checks, up int) *float64 {
-	if checks == 0 {
-		return nil
-	}
-	p := math.Round(float64(up)*10000/float64(checks)) / 100
-	return &p
-}
-
-// current is the stored status, or unknown once checks have stopped arriving.
-func current(m *core.Monitor, now time.Time) string {
-	if m.LastCheckedAt == nil || now.Sub(*m.LastCheckedAt) > time.Duration(3*m.IntervalS+60)*time.Second {
-		return "unknown"
-	}
-	return m.Status
-}
-
 func overall(sites []*site) string {
 	down, unknown := 0, len(sites) == 0
 	for _, s := range sites {
@@ -144,8 +128,7 @@ func build(ctx context.Context, q core.Q, now time.Time) (*page, error) {
 	first := midnight.AddDate(0, 0, -(days - 1))
 	firstStep := now.Unix()/stepS - (steps - 1)
 
-	monitors, err := core.All[core.Monitor](ctx, q, "SELECT "+core.MonitorCols+` FROM monitors
-		WHERE enabled AND config->>'public' = 'true' ORDER BY id`)
+	monitors, err := core.All[core.Monitor](ctx, q, "SELECT "+core.MonitorCols+" FROM monitors WHERE "+core.IsPublic+" ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -155,10 +138,7 @@ func build(ctx context.Context, q core.Q, now time.Time) (*page, error) {
 	checks90, up90 := map[int]int{}, map[int]int{}
 	for i := range monitors {
 		m := &monitors[i]
-		if public, ok := m.Config["public"].(bool); !ok || !public {
-			continue // the text "true" is not the switch
-		}
-		s := &site{ID: m.ID, Name: m.Name, URL: publicURL(m), Status: current(m, now), LastCheckedAt: m.LastCheckedAt,
+		s := &site{ID: m.ID, Name: m.Name, URL: publicURL(m), Status: m.Current(now), LastCheckedAt: m.LastCheckedAt,
 			CountsVisits: traffic.SiteTag(m) != "", Days: make([]day, days), Response24h: make([]step, steps)}
 		for d := range s.Days {
 			s.Days[d].Date = first.AddDate(0, 0, d).Format(time.DateOnly)
@@ -183,7 +163,7 @@ func build(ctx context.Context, q core.Q, now time.Time) (*page, error) {
 		return nil, err
 	}
 	for _, u := range uptime {
-		sites[u.MonitorID].Days[int(u.Day.Sub(first).Hours()/24)].UptimePct = pct(u.Checks, u.Up)
+		sites[u.MonitorID].Days[int(u.Day.Sub(first).Hours()/24)].UptimePct = core.Pct(u.Up, u.Checks)
 		checks90[u.MonitorID] += u.Checks
 		up90[u.MonitorID] += u.Up
 	}
@@ -232,7 +212,7 @@ func build(ctx context.Context, q core.Q, now time.Time) (*page, error) {
 	}
 	for id, s := range sites {
 		t := last24h[id]
-		s.LatencyMS, s.Uptime24h, s.Uptime90d = average(t.total, t.timed), pct(t.checks, t.checks-t.failed), pct(checks90[id], up90[id])
+		s.LatencyMS, s.Uptime24h, s.Uptime90d = average(t.total, t.timed), core.Pct(t.checks-t.failed, t.checks), core.Pct(up90[id], checks90[id])
 	}
 
 	quiet, err := core.All[struct {

@@ -16,8 +16,6 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-var monitorTypes = map[string]bool{"http": true, "tcp": true, "dns": true, "ssl": true, "push": true}
-
 type exportMonitor struct {
 	Name      string         `yaml:"name"`
 	Type      string         `yaml:"type"`
@@ -225,9 +223,9 @@ func validateMonitorRaw(i int, item any) (map[string]any, error) {
 	}
 	typVal, hasType := m["type"]
 	typ, isString := typVal.(string)
-	if !hasType || !isString || !monitorTypes[typ] {
-		types := make([]string, 0, len(monitorTypes))
-		for t := range monitorTypes {
+	if !hasType || !isString || !monitors.Types[typ] {
+		types := make([]string, 0, len(monitors.Types))
+		for t := range monitors.Types {
 			types = append(types, t)
 		}
 		sort.Strings(types)
@@ -408,9 +406,10 @@ func importConfig(a *core.App) func(http.ResponseWriter, *http.Request) error {
 				seenMonitor[name] = true
 
 				var cand core.Monitor
+				var old map[string]any
 				existing := monitorByName[name]
 				if existing != nil {
-					cand = *existing
+					cand, old = *existing, existing.Config
 				} else {
 					cand = core.Monitor{Name: name, Type: "http", Target: "", IntervalS: 60, TimeoutS: 10, Enabled: true, Config: map[string]any{}}
 				}
@@ -437,7 +436,7 @@ func importConfig(a *core.App) func(http.ResponseWriter, *http.Request) error {
 				if err := monitors.Validate(&cand); err != nil {
 					return core.Err(422, "monitor[%d]: %v", i, err)
 				}
-				cand.Config = monitors.FinalizePush(cand.Type, cand.Config)
+				cand.Config = monitors.FinalizePush(cand.Type, cand.Config, old)
 				if existing == nil {
 					monitorPlans = append(monitorPlans, monitorPlan{create: true, name: name, m: cand})
 					result.Monitors.Created = append(result.Monitors.Created, name)
@@ -558,9 +557,7 @@ func importConfig(a *core.App) func(http.ResponseWriter, *http.Request) error {
 						return err
 					}
 				} else if p.update {
-					if _, err := q.Exec(ctx, `UPDATE monitors SET type = $2, target = $3, interval_s = $4,
-						timeout_s = $5, enabled = $6, config = $7 WHERE id = $1`,
-						m.ID, m.Type, m.Target, m.IntervalS, m.TimeoutS, m.Enabled, m.Config); err != nil {
+					if _, err := monitors.Save(ctx, q, &m); err != nil {
 						return err
 					}
 				}
