@@ -4,6 +4,8 @@ from types import SimpleNamespace
 import pytest
 
 from beacon.features import statuspage
+from beacon.features.dailyuptime import rollup
+from beacon.features.traffic import DailyVisits
 from beacon.models import CheckResult, Incident, Monitor
 
 NOW = datetime(2025, 3, 31, 12, 0, tzinfo=timezone.utc)
@@ -15,9 +17,9 @@ def now(monkeypatch):
     return NOW
 
 
-def _monitor(db, name="m", status="unknown", enabled=True, config=None):
-    m = Monitor(name=name, type="http", target="https://example.test", status=status,
-                enabled=enabled, config=config)
+def _monitor(db, name="m", status="unknown", enabled=True, config=None, checked=NOW - timedelta(seconds=30)):
+    m = Monitor(name=name, type="http", target="https://example.test/?key=secret", status=status,
+                enabled=enabled, config={"public": True} if config is None else config, last_checked_at=checked)
     db.add(m)
     db.flush()
     return m
@@ -36,7 +38,7 @@ def test_status_aggregates_90_days_and_filters_monitors(client, db, now):
     a = _monitor(db, "alpha", "up")
     b = _monitor(db, "beta", "down")
     disabled = _monitor(db, "disabled", "up", enabled=False)
-    private = _monitor(db, "private", "up", config={"public": False})
+    private = _monitor(db, "private", "up", config={})  # private unless marked public
 
     for ts, ok in [
         (datetime(2025, 3, 31, 10, tzinfo=timezone.utc), True),
@@ -52,6 +54,8 @@ def test_status_aggregates_90_days_and_filters_monitors(client, db, now):
         _check(db, a, ts, ok)
     _check(db, disabled, now - timedelta(hours=1), True)
     _check(db, private, now - timedelta(hours=1), True)
+    db.flush()
+    rollup(db, now)
     db.commit()
 
     body = client.get("/api/status").json()
@@ -61,7 +65,7 @@ def test_status_aggregates_90_days_and_filters_monitors(client, db, now):
     assert [m["id"] for m in body["monitors"]] == [a.id, b.id]
 
     alpha = body["monitors"][0]
-    assert alpha["name"] == "alpha" and alpha["type"] == "http" and alpha["status"] == "up"
+    assert alpha["name"] == "alpha" and alpha["status"] == "up"
     assert alpha["uptime_24h"] == 66.67  # 2 up of 3 checks in the last 24h
     assert alpha["uptime_90d"] == 57.14  # 4 up of 7 checks in the 90-day window
     assert len(alpha["days"]) == 90
@@ -95,7 +99,7 @@ def test_overall_status(client, db, now, statuses, expected):
 
 def test_empty_status_page(client, db, now):
     body = client.get("/api/status").json()
-    assert body == {"overall": "operational", "updated_at": NOW.isoformat(),
+    assert body == {"overall": "unknown", "updated_at": NOW.isoformat(),
                     "monitors": [], "open_incidents": [], "recent_incidents": []}
 
 
@@ -107,7 +111,7 @@ def test_incidents_open_and_recent(client, db, now):
     _incident(db, a, now - timedelta(days=20))  # open, old
     _incident(db, a, now - timedelta(days=3), now - timedelta(days=2))  # recent
     _incident(db, b, now - timedelta(days=5), now - timedelta(days=4))  # recent
-    _incident(db, a, now - timedelta(days=20), now - timedelta(days=10))  # too old
+    _incident(db, a, now - timedelta(days=100), now - timedelta(days=95))  # too old
     db.commit()
 
     body = client.get("/api/status").json()
@@ -145,3 +149,35 @@ def test_in_maintenance_key_only_when_module_importable(client, db, now, monkeyp
     monkeypatch.setattr(statuspage, "maintenance", None)
     body = client.get("/api/status").json()
     assert all("in_maintenance" not in m for m in body["monitors"])
+
+
+def test_nothing_private_leaks(client, db, now):
+    a = _monitor(db, "alpha", "down", config={"public": True, "token": "tok", "headers": {"A": "hdr"},
+                                              "url": "https://alpha.example"})
+    b = _monitor(db, "beta", "up", config={"public": True, "url": "javascript:alert(1)"})
+    _incident(db, a, now - timedelta(hours=2))
+    db.commit()
+    response = client.get("/api/status")
+    for secret in ("secret", "example.test", "tok", "hdr", "boom", "javascript"):
+        assert secret not in response.text
+    assert [m["url"] for m in response.json()["monitors"]] == ["https://alpha.example", None]
+    assert b.id
+
+
+@pytest.mark.parametrize("checked", [None, NOW - timedelta(minutes=10)])
+def test_silent_worker_is_not_reported_as_healthy(client, db, now, checked):
+    _monitor(db, "alpha", "up", checked=checked)
+    db.commit()
+    body = client.get("/api/status").json()
+    assert body["monitors"][0]["status"] == "unknown" and body["overall"] == "unknown"
+
+
+def test_visits_are_shown_per_day(client, db, now):
+    tag = {"public": True, "analytics_site_tag": "a" * 32}
+    a, b = _monitor(db, "alpha", "up", config=tag), _monitor(db, "beta", "up")
+    db.add(DailyVisits(monitor_id=a.id, day=NOW.date(), visits=7, views=9))
+    db.commit()
+    alpha, beta = client.get("/api/status").json()["monitors"]
+    assert alpha["counts_visits"] is True and beta["counts_visits"] is False
+    assert [d["visits"] for d in alpha["days"][-2:]] == [None, 7]
+    assert b.id

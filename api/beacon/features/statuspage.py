@@ -1,13 +1,14 @@
-"""Public status page API: GET /status (read-only, no auth)."""
-from datetime import datetime, timedelta, timezone
+"""Public status page API: GET /status (read-only, no auth). Never expose targets, config or raw errors here."""
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db, utcnow
 from ..models import CheckResult, Incident, Monitor
+from .dailyuptime import DailyUptime, count_checks, midnight
+from .traffic import DailyVisits, site_tag
 
 try:
     from . import maintenance
@@ -19,114 +20,95 @@ router = APIRouter(tags=["statuspage"])
 DAYS = 90
 
 
-class DayOut(BaseModel):
-    date: str
-    uptime_pct: float | None
+def _uptime(checks: int, up: int) -> float | None:
+    return round(up * 100 / checks, 2) if checks else None
 
 
-class IncidentOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    monitor_id: int
-    monitor_name: str
-    started_at: datetime
-    resolved_at: datetime | None = None
-    cause: str | None = None
-    duration_s: float
+def _status(m: Monitor, now: datetime) -> str:
+    """The stored status, or unknown once checks have stopped arriving."""
+    if m.last_checked_at is None or (now - m.last_checked_at).total_seconds() > 3 * m.interval_s + 60:
+        return "unknown"
+    return m.status
 
 
-def _uptime(up: int, total: int) -> float | None:
-    return round(up * 100 / total, 2) if total else None
+def _overall(statuses: list[str]) -> str:
+    down = statuses.count("down")
+    if down:
+        return "major_outage" if down * 2 >= len(statuses) else "degraded"
+    return "unknown" if not statuses or "unknown" in statuses else "operational"
 
 
-def _incident_out(inc: Incident, monitor_name: str, now: datetime) -> IncidentOut:
-    end = inc.resolved_at or now
-    return IncidentOut(id=inc.id, monitor_id=inc.monitor_id, monitor_name=monitor_name,
-                       started_at=inc.started_at, resolved_at=inc.resolved_at, cause=inc.cause,
-                       duration_s=(end - inc.started_at).total_seconds())
+def _public_url(m: Monitor) -> str | None:
+    url = (m.config or {}).get("url")
+    return url if isinstance(url, str) and url.startswith(("https://", "http://")) else None
+
+
+def _incident(inc: Incident, name: str, now: datetime) -> dict:
+    return {
+        "id": inc.id,
+        "monitor_id": inc.monitor_id,
+        "monitor_name": name,
+        "started_at": inc.started_at,
+        "resolved_at": inc.resolved_at,
+        "duration_s": ((inc.resolved_at or now) - inc.started_at).total_seconds(),
+    }
 
 
 @router.get("/status")
 def status(db: Session = Depends(get_db)):
     now = utcnow()
-    day0 = (now - timedelta(days=DAYS - 1)).date()
-    start = datetime(day0.year, day0.month, day0.day, tzinfo=timezone.utc)
-    cut24 = now - timedelta(hours=24)
+    today = now.date()
+    first = today - timedelta(days=DAYS - 1)
+    dates = [first + timedelta(days=i) for i in range(DAYS)]
 
     monitors = [m for m in db.scalars(
         select(Monitor).where(Monitor.enabled.is_(True)).order_by(Monitor.id)
-    ).all() if (m.config or {}).get("public", True)]
+    ).all() if (m.config or {}).get("public") is True]
     names = {m.id: m.name for m in monitors}
     ids = list(names)
 
-    # One query for every public monitor: bucket by UTC date in Python.
-    buckets = {m.id: [[0, 0] for _ in range(DAYS)] for m in monitors}
-    totals = {m.id: [0, 0, 0, 0] for m in monitors}  # up_24h, n_24h, up_90d, n_90d
-    if ids:
-        rows = db.execute(
-            select(CheckResult.monitor_id, CheckResult.ts, CheckResult.ok).where(
-                CheckResult.ts >= start, CheckResult.ts <= now, CheckResult.monitor_id.in_(ids)
-            )
-        ).all()
-        for monitor_id, ts, ok in rows:
-            bucket = buckets.get(monitor_id)
-            if bucket is None:
-                continue
-            index = (ts.date() - day0).days
-            if 0 <= index < DAYS:
-                cell = bucket[index]
-                cell[0] += 1
-                cell[1] += 1 if ok else 0
-            t = totals[monitor_id]
-            if ts >= cut24:
-                t[0] += 1 if ok else 0
-                t[1] += 1
-            t[2] += 1 if ok else 0
-            t[3] += 1
+    uptime = {(r.monitor_id, r.day): (r.checks, r.up) for r in db.scalars(
+        select(DailyUptime).where(DailyUptime.monitor_id.in_(ids), DailyUptime.day >= first, DailyUptime.day < today))}
+    until = now + timedelta(microseconds=1)
+    uptime |= {(monitor_id, today): c for monitor_id, c in count_checks(db, midnight(today), until).items()}
+    last_24h = count_checks(db, now - timedelta(hours=24), until)
+    latency = dict(db.execute(
+        select(CheckResult.monitor_id, func.avg(CheckResult.latency_ms))
+        .where(CheckResult.ts >= now - timedelta(hours=24), CheckResult.ts <= now, CheckResult.ok.is_(True))
+        .group_by(CheckResult.monitor_id)).all())
+    visits = {(r.monitor_id, r.day): r.visits for r in db.scalars(
+        select(DailyVisits).where(DailyVisits.monitor_id.in_(ids), DailyVisits.day >= first))}
 
-    down = sum(1 for m in monitors if m.status == "down")
-    if down == 0 or not monitors:
-        overall = "operational"
-    elif down * 2 >= len(monitors):
-        overall = "major_outage"
-    else:
-        overall = "degraded"
-
-    out_monitors = []
+    sites = []
     for m in monitors:
-        up24, n24, up90, n90 = totals[m.id]
-        item = {
+        days = [uptime.get((m.id, d), (0, 0)) for d in dates]
+        site = {
             "id": m.id,
             "name": m.name,
-            "type": m.type,
-            "status": m.status,
-            "uptime_24h": _uptime(up24, n24),
-            "uptime_90d": _uptime(up90, n90),
-            "days": [
-                DayOut(date=(day0 + timedelta(days=i)).isoformat(),
-                       uptime_pct=_uptime(cell[1], cell[0])).model_dump()
-                for i, cell in enumerate(buckets[m.id])
-            ],
+            "url": _public_url(m),
+            "status": _status(m, now),
+            "last_checked_at": m.last_checked_at,
+            "latency_ms": round(latency[m.id]) if latency.get(m.id) is not None else None,
+            "uptime_24h": _uptime(*last_24h.get(m.id, (0, 0))),
+            "uptime_90d": _uptime(sum(c for c, _ in days), sum(up for _, up in days)),
+            "counts_visits": site_tag(m) is not None,
+            "days": [{"date": d.isoformat(), "uptime_pct": _uptime(*c), "visits": visits.get((m.id, d))}
+                     for d, c in zip(dates, days, strict=True)],
         }
         if maintenance is not None:
-            item["in_maintenance"] = bool(maintenance.in_maintenance(db, m.id))
-        out_monitors.append(item)
+            site["in_maintenance"] = maintenance.in_maintenance(db, m.id)
+        sites.append(site)
 
-    open_incidents = db.scalars(
-        select(Incident).where(Incident.resolved_at.is_(None), Incident.monitor_id.in_(ids))
-        .order_by(Incident.started_at.desc(), Incident.id.desc())
-    ).all()
-    recent_incidents = db.scalars(
-        select(Incident).where(Incident.resolved_at.is_not(None),
-                               Incident.resolved_at >= now - timedelta(days=7),
-                               Incident.monitor_id.in_(ids))
-        .order_by(Incident.resolved_at.desc(), Incident.id.desc()).limit(10)
-    ).all()
+    incidents = select(Incident).where(Incident.monitor_id.in_(ids))
+    ongoing = db.scalars(incidents.where(Incident.resolved_at.is_(None))
+                         .order_by(Incident.started_at.desc(), Incident.id.desc())).all()
+    recent = db.scalars(incidents.where(Incident.resolved_at >= midnight(first))
+                        .order_by(Incident.resolved_at.desc(), Incident.id.desc()).limit(10)).all()
 
     return {
-        "overall": overall,
+        "overall": _overall([s["status"] for s in sites]),
         "updated_at": now.isoformat(),
-        "monitors": out_monitors,
-        "open_incidents": [_incident_out(i, names[i.monitor_id], now).model_dump() for i in open_incidents],
-        "recent_incidents": [_incident_out(i, names[i.monitor_id], now).model_dump() for i in recent_incidents],
+        "monitors": sites,
+        "open_incidents": [_incident(i, names[i.monitor_id], now) for i in ongoing],
+        "recent_incidents": [_incident(i, names[i.monitor_id], now) for i in recent],
     }

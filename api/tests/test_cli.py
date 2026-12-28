@@ -123,10 +123,10 @@ def test_incidents_and_open_filter(client, db, capsys):
 
 def test_status_overall(client, db, capsys):
     code, out, _ = run(client, capsys, "status")
-    assert code == 0 and "overall: operational" in out
+    assert code == 0 and "overall: unknown" in out
 
-    monitor = _monitor(client)
-    db.get(Monitor, monitor["id"]).status = "down"
+    monitor = db.get(Monitor, _monitor(client)["id"])
+    monitor.status, monitor.last_checked_at, monitor.config = "down", utcnow(), {"public": True}
     db.commit()
 
     code, out, _ = run(client, capsys, "status")
