@@ -140,3 +140,12 @@ func ParseTime(s string) (time.Time, error) {
 	}
 	return time.Time{}, fmt.Errorf("not an ISO 8601 time: %q", s)
 }
+
+// ISO formats t in UTC with a +00:00 offset and microseconds only when there are any.
+func ISO(t time.Time) string {
+	t = t.UTC().Truncate(time.Microsecond)
+	if t.Nanosecond() == 0 {
+		return t.Format("2006-01-02T15:04:05+00:00")
+	}
+	return t.Format("2006-01-02T15:04:05.000000+00:00")
+}

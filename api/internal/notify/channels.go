@@ -161,7 +161,7 @@ func Register(a *core.App) {
 			"event":   "test",
 			"monitor": map[string]any{"id": 0, "name": "test", "type": "http", "target": "https://example.com"},
 			"incident": map[string]any{
-				"id": 0, "started_at": iso(now), "resolved_at": nil, "cause": "test notification",
+				"id": 0, "started_at": core.ISO(now), "resolved_at": nil, "cause": "test notification",
 			},
 			"text": "[TEST] " + c.Name,
 		}
@@ -350,10 +350,10 @@ func buildMessage(event string, m *core.Monitor, i *core.Incident) map[string]an
 	}
 	var startedAt, resolvedAt any
 	if !i.StartedAt.IsZero() {
-		startedAt = iso(i.StartedAt)
+		startedAt = core.ISO(i.StartedAt)
 	}
 	if i.ResolvedAt != nil {
-		resolvedAt = iso(*i.ResolvedAt)
+		resolvedAt = core.ISO(*i.ResolvedAt)
 	}
 	return map[string]any{
 		"event": event,
@@ -365,15 +365,6 @@ func buildMessage(event string, m *core.Monitor, i *core.Incident) map[string]an
 		},
 		"text": text,
 	}
-}
-
-// iso formats a time like Python's datetime.isoformat() for a UTC instant.
-func iso(t time.Time) string {
-	t = t.UTC()
-	if t.Nanosecond() == 0 {
-		return t.Format("2006-01-02T15:04:05+00:00")
-	}
-	return t.Format("2006-01-02T15:04:05.000000+00:00")
 }
 
 // deliverOne sends to one channel and stores the outcome; a failed send is not an error.
