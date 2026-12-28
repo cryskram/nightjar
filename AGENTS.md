@@ -1,52 +1,42 @@
-# Beacon: rules for every agent
+# Nightjar: rules for every agent
 
-Beacon is an uptime & incident monitoring service: FastAPI + SQLAlchemy 2 (Postgres in Docker, SQLite in tests),
-a check worker (`python -m beacon.worker`), a static vanilla-JS UI served by nginx, Mailpit for email.
-Many agents work in THIS SAME CHECKOUT at the same time. Follow these rules exactly.
+Nightjar is an uptime and incident monitor: one Go binary (`api/`, subcommands `api`, `worker`, `key`, `seed`, `ctl`),
+Postgres, and a static vanilla-JS UI served by nginx. It runs on a small VPS, so memory and CPU matter.
+Several agents work in THIS SAME CHECKOUT at the same time. Follow these rules exactly.
 
 ## Hard rules
-1. **Only create/edit the files your task lists as yours.** Never edit another file, even to "fix" it.
-   If you think a shared file needs a change, say so in your final report instead.
-2. **Never add dependencies.** Available: fastapi, uvicorn, sqlalchemy 2, psycopg, httpx, pyyaml, dnspython,
-   pytest, and the Python stdlib. UI: plain HTML/CSS/ES modules, no npm, no CDN.
-3. **Never run git commands that change state** (no commit, add, stash, checkout, reset). The coordinator commits.
-4. **Never run docker / docker compose.** Test with pytest only.
-5. Write tests for your feature in `api/tests/test_<your_feature>.py` and make them pass:
-   `cd api && ../.venv/bin/python -m pytest tests/test_<your_feature>.py`
-   Tests must not hit the real network (use local sockets / `httpx.MockTransport` / monkeypatch).
-6. Keep it small and readable. No speculative options.
+1. **Only create or edit the files your task lists as yours.** If a shared file needs a change, say so in your report.
+2. **No new dependencies.** Go standard library, `github.com/jackc/pgx/v5` and `go.yaml.in/yaml/v3` only.
+   Never run `go get` or `go mod tidy`. UI: plain HTML, CSS and ES modules; no npm, no CDN.
+3. **Never run git commands that change state.** The coordinator commits.
+4. **Never run docker.**
+5. Test your package: `cd api && go vet ./internal/<yours> && go test ./internal/<yours>`. Never `./...`: other
+   packages may be half written. Test files (`*_test.go`) stay on this machine and are git-ignored.
+   Tests must not use the real network: use `httptest`, local listeners and `internal/coretest`.
+6. Keep it small and readable: no speculative options, no interfaces with one implementation. Comment only what the
+   code cannot show, in one line.
 
-## Layout (owned by the coordinator, read-only for you)
-- `api/beacon/db.py`: `Base`, `engine`, `SessionLocal`, `get_db` (FastAPI dependency), `utcnow()`, `UTCDateTime` column type.
-  Always use `UTCDateTime` for datetime columns and `utcnow()` for "now".
-- `api/beacon/models.py`: core tables `Monitor`, `CheckResult`, `Incident`, `NotificationChannel` (read it).
-- `api/beacon/main.py`: imports every module in `beacon/features/`, `beacon/checks/`, `beacon/notify/` automatically.
-  A module's `router` (an `APIRouter`) is mounted under `/api`. A module's `install(app)` is called (middleware).
-  Your own SQLAlchemy models defined in your module get created automatically.
-- `api/beacon/checks/__init__.py`: `@register("type")` check functions `(monitor) -> CheckOutcome`.
-- `api/beacon/notify/__init__.py`: `@register_notifier("type")` `(config, message) -> None`, `register_suppressor`, `build_message`.
-- `api/beacon/jobs.py`: `@job(every_s=N)` periodic `(db) -> None` run by the worker.
-- `api/beacon/events.py`: `subscribe(name)` / `emit(name, **payload)`.
-- `api/beacon/worker.py`: `record_result(db, monitor, outcome)` persists a result + emits `check.completed`.
-- `api/tests/conftest.py`: fixtures `client` (TestClient), `db` (Session). Fresh DB per test.
-- `web/app.css`, `web/nav.js`, `web/api.js` (`api(path, opts)` fetch helper + `esc()` HTML escape).
-
-## Event catalog (all handlers receive keyword args; use the given `db`, do NOT commit)
-- `check.completed`: `db, monitor, result (CheckResult), previous_status ("up"|"down"|"unknown")`
-- `incident.opened`: `db, monitor, incident`
-- `incident.resolved`: `db, monitor, incident`
-
-## Monitor types and `Monitor.target` / `Monitor.config`
-- `http`: target = URL. config: `method` (GET), `expected_status` (list[int], default 200-399), `keyword` (str, body must contain), `headers` (dict).
-- `tcp`: target = `host:port`.
-- `dns`: target = hostname. config: `record_type` (A), `expected` (optional str that must be among answers), `nameserver` (optional).
-- `ssl`: target = `host` or `host:port`. config: `warn_days` (14). Fails if cert invalid or expires within warn_days.
-- `push`: passive heartbeat. config: `token` (str, generated), `grace_s` (int). No check function; down if no push within interval_s + grace_s.
+## Layout
+- `api/main.go`: subcommands; calls each package's `Register(*core.App)`.
+- `api/internal/core`: read all of it first, it is short.
+  - `db.go`: `Q` (pool or transaction), `Tx`, `All[T]`, `One[T]`, `Now`, `Env`, `EnvInt`. `schema.sql` has every table.
+  - `models.go`: `Monitor`, `Incident`, `Channel`, their column lists, `Outcome`, `GetMonitor` (404 when missing).
+  - `http.go`: `App.Handle`, `JSON`, `Err`, `Decode`, `Body`, `PathID` (path value `{id}`), `QueryInt/Bool/Time`, `ParseTime`.
+  - `app.go`: `App`, `Job`, `OnResult`, `OnIncident`, `EmitIncident`, `RecordResult`, `Checks`, `Notifiers`, `Suppressors`.
+- `api/internal/httpd`: API keys, rate limit, audit, access log. `api/internal/status`: the public status.
+- `web/`: the public page at `/`, the owner's pages under `/admin/`.
 
 ## API conventions
-- JSON in/out, Pydantic v2 schemas in your module, `model_config = ConfigDict(from_attributes=True)` for ORM output.
-- Plural nouns: `/api/monitors`, `/api/incidents/{id}`. 201 on create, 204 on delete, 404 when missing, 422 for validation.
-- Datetimes as ISO-8601 UTC.
+- Handlers: `a.Handle("GET /api/things/{id}", func(w, r) error)`. Return `core.Err(422, "...")` for client mistakes.
+  Every error body is `{"detail": "<one readable sentence>"}`.
+- 201 on create, 204 with no body on delete, 404 when missing, 422 for invalid input.
+- Empty lists are `[]`, never `null`. Missing values are `null`, not omitted.
+- PATCH changes only the fields that are present. Decode into pointer fields.
+- Always pass `r.Context()`; stream or aggregate in SQL instead of loading many rows.
 
-## Final report
-When done, report: files created, endpoints/hooks added, test command + result, anything you could not do or think a shared file needs.
+## Monitor types
+- `http`: target URL. config: `method` (GET), `expected_status` (list of ints, default 200-399), `keyword`, `headers`.
+- `tcp`: `host:port`. `ssl`: `host` or `host:port`, config `warn_days` (14).
+- `dns`: hostname. config: `record_type` (A), `expected`, `nameserver`.
+- `push`: heartbeat. config: `token` (generated), `grace_s` (60). Down when silent for interval_s + grace_s.
+- Any type: `public` (true lists it on the public page), `url` (its public link), `analytics_site_tag`.

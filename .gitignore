@@ -1,6 +1,7 @@
 .venv/
-__pycache__/
-*.pyc
 *.db
-.pytest_cache/
 .orchestration/
+/api/nightjar
+# Tests stay on the machine that runs them.
+*_test.go
+/api/internal/coretest/
