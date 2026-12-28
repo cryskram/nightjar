@@ -1,0 +1,18 @@
+# Used on the server together with docker-compose.yml, see "Putting it on a server" in the README.
+services:
+  api:
+    ports: !reset []
+    deploy: { replicas: 2 }
+
+  mailpit:
+    profiles: [local]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+    mem_limit: 128m
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set it in .env}
+    depends_on: [web]

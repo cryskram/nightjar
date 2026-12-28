@@ -45,9 +45,13 @@ SMTP_USER=...
 SMTP_PASSWORD=...
 SMTP_FROM=alerts@example.com
 NIGHTJAR_CLIENT_IP_HEADER=CF-Connecting-IP   # behind Cloudflare; otherwise all visitors share one rate limit
+COMPOSE_FILE=docker-compose.yml:compose.prod.yml   # two API copies, a Cloudflare Tunnel, no Mailpit
+TUNNEL_TOKEN=...                # the tunnel must send your hostname to http://web:80
 ```
 
-Every port listens on localhost only, so put a tunnel or a TLS proxy in front of `WEB_PORT`. After the first start, add
+Then run `docker compose up -d --build --wait`.
+
+Every port listens on localhost only. Without `compose.prod.yml`, put your own tunnel or TLS proxy in front of `WEB_PORT`. After the first start, add
 an email channel under Settings and press "Send test".
 
 ## Architecture
