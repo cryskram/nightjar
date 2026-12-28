@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Monitor | Nightjar</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/admin/admin.css">
+<script type="module" src="/nav.js"></script>
+<script type="module" src="/admin/monitor.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav class="top" aria-label="Main"></nav>
+<main id="main">
+<a class="back" href="/admin/">Back to all monitors</a>
+<p id="page-error" class="page-error" role="alert" hidden></p>
+<p id="page-loading" class="muted">Loading monitor…</p>
+
+<!-- Header -->
+<section id="header-card" class="card header-card" hidden>
+  <div class="m-head">
+    <h1 id="m-name">—</h1>
+    <span id="m-pill" class="pill unknown">unknown</span>
+  </div>
+  <div class="m-meta" id="m-meta"></div>
+  <div class="actions">
+    <button id="btn-pause" class="secondary">Pause</button>
+    <button id="btn-edit" class="secondary">Edit</button>
+  </div>
+  <form id="edit-form" hidden>
+    <div class="form-grid">
+      <label>Name<input id="e-name" required maxlength="200"></label>
+      <label>Type<select id="e-type"><option value="http">http</option><option value="tcp">tcp</option><option value="dns">dns</option><option value="ssl">ssl</option><option value="push">push</option></select></label>
+      <label>Target<input id="e-target" placeholder="https://example.com"></label>
+      <label>Check every (seconds)<input id="e-interval" type="number" min="10"></label>
+      <label>Give up after (seconds)<input id="e-timeout" type="number" min="1" max="60" step="0.5"></label>
+<label class="check wide"><input id="e-public" type="checkbox"> Show on the public page</label>
+<label class="wide">Public link<input id="e-url" type="url" placeholder="https://example.com (what visitors see; the target stays private)"></label>
+<label class="wide">Cloudflare Web Analytics site tag<input id="e-tag" pattern="[0-9a-f]{32}" title="32 characters, 0-9 and a-f" placeholder="Optional, shows daily visits"></label>
+    </div>
+    <div class="actions">
+      <button type="submit">Save</button>
+      <button type="button" id="btn-cancel" class="secondary">Cancel</button>
+    </div>
+    <p id="edit-error" class="error" hidden></p>
+  </form>
+  <p id="edit-ok" class="muted" hidden>Saved.</p>
+</section>
+
+<!-- Push -->
+<section id="push-card" class="card" hidden>
+  <h3>Push heartbeat</h3>
+  <p class="hint">Send a request to this URL on each successful run. The monitor goes <b>down</b> if no heartbeat arrives within interval + grace.</p>
+  <div class="box">
+    <div><span class="muted">Push URL:</span><br><code id="push-url"></code> <button id="btn-copy-push" class="secondary small">Copy</button></div>
+    <div style="margin-top:12px"><span class="muted">Example:</span><br><code id="push-curl"></code></div>
+  </div>
+</section>
+
+<!-- Stats + window -->
+<section id="stats-card" class="card" hidden>
+  <div class="card-head">
+    <h3>Performance</h3>
+    <div class="switch" role="group" aria-label="Time window">
+      <button data-win="24h" class="active">24h</button>
+      <button data-win="7d">7d</button>
+      <button data-win="30d">30d</button>
+    </div>
+  </div>
+  <p id="stats-status" class="muted">Loading…</p>
+  <div id="stats-tiles" class="tiles" hidden>
+    <div class="tile"><div class="num" id="s-uptime">—</div><div class="lbl">Uptime</div></div>
+    <div class="tile"><div class="num" id="s-checks">—</div><div class="lbl">Checks</div></div>
+    <div class="tile"><div class="num" id="s-avg">—</div><div class="lbl">Average</div></div>
+    <div class="tile"><div class="num" id="s-p50">—</div><div class="lbl">Half are under</div></div>
+    <div class="tile"><div class="num" id="s-p95">—</div><div class="lbl">95% are under</div></div>
+    <div class="tile"><div class="num" id="s-p99">—</div><div class="lbl">99% are under</div></div>
+  </div>
+  <div id="charts-area" hidden>
+    <h4 class="chart-title">Response time, in milliseconds</h4>
+    <div class="chart-wrap" id="latency-chart"></div>
+    <h4 class="chart-title">Uptime</h4>
+    <div id="uptime-strip" class="bar-strip"></div>
+    <p id="chart-empty" class="muted" hidden>No data for this window.</p>
+  </div>
+</section>
+
+<!-- Tags -->
+<section id="tags-card" class="card" hidden>
+  <h3>Tags</h3>
+  <div id="tags-list" class="tag-row"></div>
+  <p id="tags-empty" class="muted" hidden>No tags yet.</p>
+  <div class="row">
+    <input id="tag-input" placeholder="new tag (a-z, 0-9, _ -)" maxlength="50" aria-label="New tag">
+    <button id="btn-add-tag" class="secondary">Add</button>
+    <button id="btn-save-tags" class="secondary">Save</button>
+  </div>
+  <p id="tags-error" class="error" hidden></p>
+  <p id="tags-ok" class="muted" hidden>Saved.</p>
+</section>
+
+<!-- Badge -->
+<section id="badge-card" class="card" hidden>
+  <h3>Badge</h3>
+  <p class="hint">Shows live uptime in a README. The image works for everyone only while this monitor is on the public page.</p>
+  <div class="badge-row">
+    <img id="badge-img" alt="uptime badge">
+    <code id="badge-md"></code>
+    <button id="btn-copy-badge" class="secondary">Copy</button>
+  </div>
+</section>
+
+<!-- Recent checks -->
+<section id="results-card" class="card" hidden>
+  <h3>Recent checks <span id="results-count" class="muted"></span></h3>
+  <p id="results-status" class="muted">Loading…</p>
+  <div class="table-wrap">
+  <table id="results-table" hidden>
+    <thead><tr><th>Status</th><th>Time</th><th>Response</th><th>Code</th><th>Error</th></tr></thead>
+    <tbody id="results-body"></tbody>
+  </table>
+  </div>
+  <p id="results-empty" class="muted" hidden>No checks yet.</p>
+</section>
+
+<!-- Incidents -->
+<section id="incidents-card" class="card" hidden>
+  <h3>Incidents</h3>
+  <p id="incidents-status" class="muted">Loading…</p>
+  <div class="table-wrap">
+  <table id="incidents-table" hidden>
+    <thead><tr><th>ID</th><th>Started</th><th>Resolved</th><th>Cause</th><th>Status</th></tr></thead>
+    <tbody id="incidents-body"></tbody>
+  </table>
+  </div>
+  <p id="incidents-empty" class="muted" hidden>No incidents for this monitor.</p>
+</section>
+
+</main>
+</body>
+</html>

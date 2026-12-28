@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Incidents | Nightjar</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/admin/admin.css">
+<script type="module" src="/nav.js"></script>
+<script type="module" src="/admin/incidents.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav class="top" aria-label="Main"></nav>
+<main id="main">
+<h1>Incidents</h1>
+<p id="page-error" class="page-error" role="alert" hidden></p>
+<p id="page-loading" class="muted loading">Loading incidents…</p>
+
+<section id="incidents-card" class="card" hidden>
+  <div class="filters">
+    <div class="switch" role="group" aria-label="Show">
+      <button data-state="open" class="active">Open</button>
+      <button data-state="resolved">Resolved</button>
+      <button data-state="all">All</button>
+    </div>
+    <select id="monitor-filter" aria-label="Monitor">
+      <option value="">All monitors</option>
+    </select>
+    <button id="download-csv" class="secondary" type="button">Download CSV</button>
+  </div>
+  <div class="table-wrap">
+  <table id="incidents-table" hidden>
+    <thead><tr>
+      <th>State</th><th>Monitor</th><th>Started</th><th>Duration</th><th>Cause</th><th>Acknowledged</th><th><span class="muted">Action</span></th>
+    </tr></thead>
+    <tbody id="incidents-body"></tbody>
+  </table>
+  </div>
+  <p id="incidents-empty" class="muted empty" hidden>No incidents.</p>
+  <p id="incidents-status" class="muted" hidden></p>
+</section>
+</main>
+</body>
+</html>

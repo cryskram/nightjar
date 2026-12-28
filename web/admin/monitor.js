@@ -1,4 +1,4 @@
-import { api, esc } from "/api.js";
+import { api, blobUrl, esc } from "/admin/api.js";
 
 const qs = new URLSearchParams(location.search);
 const monitorId = qs.get("id");
@@ -11,6 +11,9 @@ const els = {
   mName: $("#m-name"),
   mPill: $("#m-pill"),
   mMeta: $("#m-meta"),
+  ePublic: $("#e-public"),
+  eUrl: $("#e-url"),
+  eTag: $("#e-tag"),
   btnPause: $("#btn-pause"),
   btnEdit: $("#btn-edit"),
   editForm: $("#edit-form"),
@@ -67,7 +70,6 @@ const els = {
 let monitor = null;
 let currentWindow = "24h";
 let tags = [];
-let historyCache = [];
 
 function showError(msg) {
   els.pageError.textContent = msg;
@@ -105,12 +107,18 @@ function renderHeader(m) {
     const s = document.createElement("span"); s.textContent = `${k} ${v}`; els.mMeta.append(s);
   });
   els.btnPause.textContent = m.enabled ? "Pause" : "Resume";
-  // prefill edit
+  fillForm(m);
+}
+
+function fillForm(m) {
   els.eName.value = m.name;
   els.eType.value = m.type;
   els.eTarget.value = m.target;
   els.eInterval.value = m.interval_s;
   els.eTimeout.value = m.timeout_s;
+  els.ePublic.checked = m.config?.public === true;
+  els.eUrl.value = m.config?.url || "";
+  els.eTag.value = m.config?.analytics_site_tag || "";
 }
 
 function renderPush(m) {
@@ -137,7 +145,6 @@ function renderStats(data) {
 }
 
 function renderCharts(history) {
-  historyCache = history;
   const hasData = history.some((b) => b.checks > 0);
   if (!hasData) {
     els.chartsArea.hidden = false;
@@ -179,24 +186,9 @@ function drawLatency(history) {
   }
   if (cur.length) segments.push(cur.join(" "));
 
-  // ticks
   const yTicks = 4;
-  let grid = "";
-  for (let t = 0; t <= yTicks; t++) {
-    const v = minY + (maxY - minY) * (t / yTicks);
-    const y = yScale(v);
-    grid += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="1" opacity="0.6"/>`;
-    grid += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${Math.round(v)}</text>`;
-  }
   // x labels: first, mid, last
   const xLabels = [0, Math.floor(history.length / 2), history.length - 1];
-  let xText = "";
-  for (const i of xLabels) {
-    const d = new Date(history[i].start);
-    const label = d.toLocaleTimeString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-    xText += `<text x="${xScale(i)}" y="${H - 4}" text-anchor="middle" font-size="10" fill="var(--muted)">${esc(label)}</text>`;
-  }
-
   // Build SVG via DOM to avoid innerHTML with user data
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
@@ -226,16 +218,17 @@ function drawLatency(history) {
   for (const p of pts) {
     const cx = xScale(p.x), cy = yScale(p.y);
     const c = document.createElementNS(NS, "circle");
-    c.setAttribute("cx", cx); c.setAttribute("cy", cy); c.setAttribute("r", "3");
+    c.setAttribute("cx", cx); c.setAttribute("cy", cy); c.setAttribute("r", "2.5");
     c.setAttribute("fill", "var(--accent)"); c.setAttribute("stroke", "var(--panel)"); c.setAttribute("stroke-width", "1");
-    const title = document.createElementNS(NS, "title"); title.textContent = `${localTime(p.start)} — ${Math.round(p.y)} ms`;
+    const title = document.createElementNS(NS, "title"); title.textContent = `${localTime(p.start)}: ${Math.round(p.y)} ms`;
     c.append(title); svg.append(c);
   }
   for (const i of xLabels) {
     const d = new Date(history[i].start);
     const label = d.toLocaleTimeString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
     const txt = document.createElementNS(NS, "text");
-    txt.setAttribute("x", xScale(i)); txt.setAttribute("y", H - 4); txt.setAttribute("text-anchor", "middle");
+    txt.setAttribute("x", xScale(i)); txt.setAttribute("y", H - 4);
+    txt.setAttribute("text-anchor", i === 0 ? "start" : i === history.length - 1 ? "end" : "middle");
     txt.setAttribute("font-size", "10"); txt.setAttribute("fill", "var(--muted)"); txt.textContent = label;
     svg.append(txt);
   }
@@ -253,19 +246,12 @@ function drawUptimeStrip(history) {
   for (const b of history) {
     const div = document.createElement("div");
     const pct = b.uptime_pct;
-    let cls = "bar-empty", title = `${localTime(b.start)} — no data`;
+    let cls = "bar-empty", title = `${localTime(b.start)}: no data`;
     if (b.checks > 0) {
-      if (pct == null) cls = "bar-empty";
-      else if (pct >= 99) cls = "bar-up";
-      else if (pct >= 95) cls = "bar-up";
-      else if (pct > 0) cls = "bar-down";
-      else cls = "bar-down";
-      title = `${localTime(b.start)} — ${pct == null ? "n/a" : pct.toFixed(1) + "%"} (${b.checks} checks)`;
-      if (pct != null && pct < 100 && pct > 0) div.style.opacity = String(0.5 + pct / 200);
+      cls = pct === 100 ? "bar-up" : pct >= 95 ? "bar-some" : "bar-down";
+      title = `${localTime(b.start)}: ${pct == null ? "n/a" : pct.toFixed(1) + "%"} (${b.checks} checks)`;
     }
     div.className = cls;
-    const t = document.createElement("title");
-    // title inside div not valid; use title attribute
     div.title = title;
     els.uptimeStrip.appendChild(div);
   }
@@ -299,7 +285,7 @@ function renderIncidents(rows) {
   els.incidentsBody.replaceChildren();
   for (const inc of rows) {
     const tr = document.createElement("tr");
-    const tdId = document.createElement("td"); const a = document.createElement("a"); a.href = "/incidents.html"; a.style.color = "var(--accent)"; a.textContent = String(inc.id); tdId.append(a); tr.append(tdId);
+    const tdId = document.createElement("td"); const a = document.createElement("a"); a.href = "/admin/incidents.html"; a.textContent = String(inc.id); tdId.append(a); tr.append(tdId);
     const tdStart = document.createElement("td"); tdStart.textContent = localTime(inc.started_at); tr.append(tdStart);
     const tdRes = document.createElement("td");
     if (inc.resolved_at) tdRes.textContent = localTime(inc.resolved_at);
@@ -331,9 +317,9 @@ function renderTags(list) {
 function renderBadge() {
   els.badgeCard.hidden = false;
   const src = `/api/monitors/${monitorId}/badge.svg?window=${currentWindow}`;
-  els.badgeImg.src = src;
+  blobUrl(src.slice(4)).then((url) => { els.badgeImg.src = url; }, () => {});
   els.badgeImg.alt = "uptime badge";
-  const md = `[![Beacon uptime](${location.origin}${src})](${location.origin}/monitor.html?id=${monitorId})`;
+  const md = `[![Uptime](${location.origin}${src})](${location.origin}/)`;
   els.badgeMd.textContent = md;
 }
 
@@ -359,11 +345,11 @@ async function fetchStatsAndHistory() {
     renderStats(stats);
     renderCharts(history);
   } catch (e) {
-    if (String(e).includes("404")) {
+    if (e.status === 404) {
       els.statsCard.hidden = true;
       return;
     }
-    els.statsStatus.textContent = `Failed to load stats: ${esc(e.message || e)}`;
+    els.statsStatus.textContent = `Failed to load stats: ${e.message || e}`;
     els.statsStatus.hidden = false;
   }
 }
@@ -374,8 +360,8 @@ async function fetchResults() {
     const rows = await api(`/monitors/${monitorId}/results?limit=50`);
     renderResults(rows);
   } catch (e) {
-    if (String(e).includes("404")) { els.resultsCard.hidden = true; return; }
-    els.resultsStatus.textContent = `Failed to load: ${esc(e.message || e)}`;
+    if (e.status === 404) { els.resultsCard.hidden = true; return; }
+    els.resultsStatus.textContent = `Failed to load: ${e.message || e}`;
     els.resultsStatus.hidden = false;
   }
 }
@@ -386,8 +372,8 @@ async function fetchIncidents() {
     const rows = await api(`/incidents?monitor_id=${monitorId}`);
     renderIncidents(rows);
   } catch (e) {
-    if (String(e).includes("404")) { els.incidentsCard.hidden = true; return; }
-    els.incidentsStatus.textContent = `Failed to load: ${esc(e.message || e)}`;
+    if (e.status === 404) { els.incidentsCard.hidden = true; return; }
+    els.incidentsStatus.textContent = `Failed to load: ${e.message || e}`;
     els.incidentsStatus.hidden = false;
   }
 }
@@ -397,8 +383,8 @@ async function fetchTags() {
     const data = await api(`/monitors/${monitorId}/tags`);
     renderTags(data.tags || []);
   } catch (e) {
-    if (String(e).includes("404")) { els.tagsCard.hidden = true; return; }
-    els.tagsError.textContent = `Failed to load tags: ${esc(e.message || e)}`;
+    if (e.status === 404) { els.tagsCard.hidden = true; return; }
+    els.tagsError.textContent = `Failed to load tags: ${e.message || e}`;
     els.tagsError.hidden = false;
     els.tagsCard.hidden = false;
   }
@@ -435,18 +421,16 @@ function bindEvents() {
   });
   els.btnCancel.addEventListener("click", () => {
     els.editForm.hidden = true;
-    if (monitor) {
-      els.eName.value = monitor.name;
-      els.eType.value = monitor.type;
-      els.eTarget.value = monitor.target;
-      els.eInterval.value = monitor.interval_s;
-      els.eTimeout.value = monitor.timeout_s;
-    }
+    if (monitor) fillForm(monitor);
   });
   els.editForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     els.editError.hidden = true;
+    // PATCH replaces the whole config, so start from the current one.
+    const config = { ...monitor.config, public: els.ePublic.checked, url: els.eUrl.value.trim(), analytics_site_tag: els.eTag.value.trim() };
+    for (const k of ["public", "url", "analytics_site_tag"]) if (!config[k]) delete config[k];
     const payload = {
+      config,
       name: els.eName.value.trim(),
       type: els.eType.value,
       target: els.eTarget.value.trim(),
@@ -509,7 +493,7 @@ function bindEvents() {
 async function init() {
   if (!monitorId) {
     els.pageLoading.hidden = true;
-    showError("Missing ?id= — open this page as /monitor.html?id=ID");
+    showError("No monitor chosen: open a monitor from the dashboard");
     return;
   }
   bindEvents();
@@ -518,7 +502,7 @@ async function init() {
     els.pageLoading.hidden = true;
   } catch (e) {
     els.pageLoading.hidden = true;
-    showError(`Monitor #${esc(monitorId)} not found or failed to load (${esc(e.message || e)})`);
+    showError(`Monitor ${monitorId} not found or failed to load (${e.message || e})`);
     return;
   }
   // fire remaining in parallel; each hides itself on 404

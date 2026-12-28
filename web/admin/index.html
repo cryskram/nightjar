@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Dashboard | Nightjar</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/admin/admin.css">
+<script type="module" src="/nav.js"></script>
+<script type="module" src="/admin/dashboard.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav class="top" aria-label="Main"></nav>
+<main id="main">
+<h1>Dashboard</h1>
+<p id="page-error" class="page-error" role="alert" hidden></p>
+
+<section id="tiles" class="tiles" aria-live="polite">
+  <div class="tile"><div class="num" id="t-monitors">…</div><div class="lbl">Monitors</div></div>
+  <div class="tile"><div class="num good" id="t-up">…</div><div class="lbl">Up</div></div>
+  <div class="tile"><div class="num bad" id="t-down">…</div><div class="lbl">Down</div></div>
+  <div class="tile"><div class="num" id="t-incidents">…</div><div class="lbl">Open incidents</div></div>
+  <div class="tile"><div class="num" id="t-uptime">…</div><div class="lbl">Uptime, 24 hours</div></div>
+</section>
+<p id="tiles-status" class="muted">Loading summary…</p>
+
+<section class="card">
+<h2>Monitors</h2>
+<p id="table-status" class="muted">Loading monitors…</p>
+<div class="table-wrap"><table id="monitors-table" hidden>
+<thead><tr>
+<th>Status</th><th>Name</th><th class="hide-sm">Type</th>
+<th class="hide-sm">Uptime, 24 hours</th><th class="hide-sm">Latency</th><th class="hide-sm">Last checked</th><th>Actions</th>
+</tr></thead>
+<tbody id="monitors-body"></tbody>
+</table></div>
+</section>
+
+<section class="card">
+<h2>Add a monitor</h2>
+<form id="add-form">
+<div class="form-grid">
+<label>Name<input id="f-name" name="name" required maxlength="200" placeholder="Production site"></label>
+<label>Type<select id="f-type" name="type">
+<option value="http">http</option><option value="tcp">tcp</option><option value="dns">dns</option>
+<option value="ssl">ssl</option><option value="push">push</option>
+</select></label>
+<label>Target<input id="f-target" name="target" placeholder="https://example.com"></label>
+<label>Check every (seconds)<input id="f-interval" name="interval_s" type="number" min="10" value="60"></label>
+<label>Page must contain<input id="f-keyword" name="keyword" placeholder="Optional, http only"></label>
+<label class="check wide"><input id="f-public" type="checkbox"> Show on the public page</label>
+<label class="wide">Public link<input id="f-url" type="url" placeholder="https://example.com (what visitors see; the target stays private)"></label>
+<label class="wide">Cloudflare Web Analytics site tag<input id="f-tag" pattern="[0-9a-f]{32}" title="32 characters, 0-9 and a-f" placeholder="Optional, shows daily visits"></label>
+</div>
+<p class="hint" id="target-hint">Full URL, for example https://example.com</p>
+<p id="form-error" class="error" hidden></p>
+<button type="submit">Add monitor</button>
+</form>
+<div id="push-result" class="push-url box" hidden></div>
+</section>
+</main>
+</body>
+</html>

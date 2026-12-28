@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Settings | Nightjar</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/admin/admin.css">
+<script type="module" src="/nav.js"></script>
+<script type="module" src="/admin/settings.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav class="top" aria-label="Main"></nav>
+<main id="main">
+<h1>Settings</h1>
+<p class="lead">Manage access, alerts, maintenance, configuration, and data retention.</p>
+<p id="action-status" class="notice" role="status" aria-live="polite" hidden></p>
+
+<div class="settings-grid">
+<section id="api-keys-section" class="card feature">
+  <header class="section-head"><div><h2>API keys</h2><p>Authenticate this browser and manage keys used by API clients.</p></div></header>
+  <div class="feature-content" hidden>
+    <div class="subsection">
+      <h3>This browser</h3>
+      <p id="local-key-description">The saved key is sent as X-API-Key with every API request.</p>
+      <form id="local-key-form" class="inline-form">
+        <label class="field"><span>API key</span><input id="local-key-input" type="password" autocomplete="off" placeholder="Paste an API key"></label>
+        <div class="form-actions"><button type="submit">Save key</button><button id="clear-local-key" class="secondary" type="button">Clear</button></div>
+      </form>
+    </div>
+    <div id="new-key" class="key-reveal" hidden>
+      <strong>Copy this key now. It will not be shown again.</strong>
+      <div class="key-line"><code id="new-key-value"></code><button id="copy-new-key" class="small secondary" type="button">Copy</button></div>
+    </div>
+    <form id="api-key-form" class="inline-form">
+      <label class="field"><span>New key name</span><input id="api-key-name" required maxlength="200" placeholder="Deployment automation"></label>
+      <button type="submit">Create key</button>
+    </form>
+    <div id="api-key-list" class="item-list"></div>
+  </div>
+  <p class="feature-state muted">Loading API keys…</p>
+</section>
+
+<section id="channels-section" class="card feature">
+  <header class="section-head"><div><h2>Notification channels</h2><p>Choose where Nightjar sends incident alerts and test each destination.</p></div></header>
+  <div class="feature-content" hidden>
+    <form id="channel-form" class="subsection">
+      <h3>Add a channel</h3>
+      <p>Disabled channels keep their configuration but do not receive alerts.</p>
+      <div class="form-grid">
+        <label class="field"><span>Name</span><input id="channel-name" required maxlength="200" placeholder="On-call alerts"></label>
+        <label class="field"><span>Type</span><select id="channel-type"><option value="webhook">Webhook</option><option value="slack">Slack</option><option value="email">Email</option></select></label>
+      </div>
+      <div class="form-grid channel-config" data-channel-type="webhook">
+        <label class="field"><span>Webhook URL</span><input id="webhook-url" type="url" placeholder="https://example.com/hooks/nightjar"></label>
+        <label class="field"><span>Secret (optional)</span><input id="webhook-secret" type="password" autocomplete="off" placeholder="Signing secret"></label>
+      </div>
+      <div class="form-grid channel-config" data-channel-type="slack" hidden>
+        <label class="field wide"><span>Slack webhook URL</span><input id="slack-webhook-url" type="url" placeholder="https://hooks.slack.com/services/…"></label>
+      </div>
+      <div class="form-grid channel-config" data-channel-type="email" hidden>
+        <label class="field wide"><span>Recipient email</span><input id="email-to" type="email" placeholder="oncall@example.com"></label>
+      </div>
+      <button type="submit">Add channel</button>
+    </form>
+    <div id="channel-list" class="item-list"></div>
+  </div>
+  <p class="feature-state muted">Loading notification channels…</p>
+</section>
+
+<section id="maintenance-section" class="card feature">
+  <header class="section-head"><div><h2>Maintenance windows</h2><p>Suppress notifications during planned work without pausing checks.</p></div></header>
+  <div class="feature-content" hidden>
+    <form id="maintenance-form" class="subsection">
+      <h3>Schedule maintenance</h3>
+      <p>Times are entered in your local timezone and stored in UTC.</p>
+      <div class="form-grid">
+        <label class="field wide"><span>Monitor</span><select id="maintenance-monitor"><option value="">All monitors</option></select></label>
+        <label class="field"><span>Starts</span><input id="maintenance-starts" type="datetime-local" required></label>
+        <label class="field"><span>Ends</span><input id="maintenance-ends" type="datetime-local" required></label>
+        <label class="field wide"><span>Reason (optional)</span><input id="maintenance-reason" maxlength="300" placeholder="Database upgrade"></label>
+      </div>
+      <button type="submit">Schedule window</button>
+    </form>
+    <div id="maintenance-list" class="item-list"></div>
+  </div>
+  <p class="feature-state muted">Loading maintenance windows…</p>
+</section>
+
+<section id="config-section" class="card feature">
+  <header class="section-head"><div><h2>Config as code</h2><p>Export monitors and channels, or reconcile them from YAML.</p></div></header>
+  <div class="feature-content" hidden>
+    <div class="toolbar"><p>Download the current monitor and notification channel configuration.</p><button id="export-config" class="secondary" type="button">Export YAML</button></div>
+    <form id="config-form">
+      <label class="field" for="config-yaml"><span>Import YAML</span></label>
+      <textarea id="config-yaml" required spellcheck="false" placeholder="monitors: []&#10;channels: []"></textarea>
+      <p class="hint">Dry run previews changes without writing them. Apply creates or updates matching names; it does not prune other resources.</p>
+      <div class="form-actions"><button id="dry-run-config" class="secondary" type="submit">Dry run</button><button id="apply-config" type="submit">Apply</button></div>
+    </form>
+    <div id="config-result" class="result-box" aria-live="polite" hidden></div>
+  </div>
+  <p class="feature-state muted">Checking configuration API…</p>
+</section>
+
+<section id="retention-section" class="card feature">
+  <header class="section-head"><div><h2>Retention</h2><p>Automatic cleanup keeps check history and resolved incidents bounded.</p></div></header>
+  <div class="feature-content" hidden>
+    <div id="retention-stats" class="stat-grid"></div>
+    <div class="toolbar"><p>Run the same cleanup now. Only records older than the retention limits are deleted.</p><button id="run-retention" type="button">Run now</button></div>
+  </div>
+  <p class="feature-state muted">Loading retention settings…</p>
+</section>
+</div>
+</main>
+</body>
+</html>

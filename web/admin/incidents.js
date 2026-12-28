@@ -1,4 +1,4 @@
-import { api, esc } from "/api.js";
+import { api, download } from "/admin/api.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -16,8 +16,6 @@ const els = {
 let stateFilter = "open"; // open | resolved | all
 let monitorId = ""; // "" = all
 let rows = [];
-let tickTimer = null;
-let refreshTimer = null;
 
 function showError(msg) {
   els.pageError.textContent = msg;
@@ -73,8 +71,7 @@ function render() {
     // monitor name link
     const tdMon = document.createElement("td");
     const a = document.createElement("a");
-    a.href = `/monitor.html?id=${encodeURIComponent(inc.monitor_id)}`;
-    a.style.color = "var(--accent)";
+    a.href = `/admin/monitor.html?id=${encodeURIComponent(inc.monitor_id)}`;
     a.textContent = inc.monitor_name;
     tdMon.append(a);
     tr.append(tdMon);
@@ -173,7 +170,7 @@ async function loadIncidents() {
     rows = data;
     render();
   } catch (e) {
-    els.status.textContent = `Failed to load: ${esc(e.message || e)}`;
+    els.status.textContent = `Failed to load: ${e.message || e}`;
     els.status.hidden = false;
     els.pageLoading.hidden = true;
   }
@@ -188,11 +185,13 @@ async function ackIncident(id, btn) {
   } catch (e) {
     btn.disabled = false;
     btn.textContent = "Acknowledge";
-    showError(`Ack failed: ${esc(e.message || e)}`);
+    showError(`Ack failed: ${e.message || e}`);
   }
 }
 
 function bindEvents() {
+  $("#download-csv").addEventListener("click", () =>
+    download("/export/incidents?format=csv", "incidents.csv").catch((e) => showError(`Download failed: ${e.message}`)));
   document.querySelectorAll(".switch button").forEach((b) => {
     b.addEventListener("click", () => {
       document.querySelectorAll(".switch button").forEach((x) => x.classList.remove("active"));
@@ -212,9 +211,9 @@ async function init() {
   await loadMonitors();
   await loadIncidents();
   // ticking durations for open incidents
-  tickTimer = setInterval(updateDurations, 1000);
+  setInterval(updateDurations, 1000);
   // auto refresh
-  refreshTimer = setInterval(loadIncidents, 15000);
+  setInterval(() => { if (!document.hidden) loadIncidents(); }, 15000);
 }
 
 init();

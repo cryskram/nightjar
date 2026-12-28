@@ -1,4 +1,4 @@
-import { api, esc } from "/api.js";
+import { api, download, savedKey, saveKey } from "/admin/api.js";
 
 const $ = (selector) => document.querySelector(selector);
 let createdKey = "";
@@ -6,23 +6,9 @@ let channels = [];
 let maintenanceWindows = [];
 let monitors = [];
 
-function errorMessage(error) {
-  const raw = String(error?.message || error);
-  const match = raw.match(/^(\d{3})\s+([\s\S]*)$/);
-  if (!match) return raw;
-  try {
-    const detail = JSON.parse(match[2]).detail;
-    if (typeof detail === "string") return `${match[1]}: ${detail}`;
-    if (Array.isArray(detail)) return `${match[1]}: ${detail.map((item) => item.msg || JSON.stringify(item)).join("; ")}`;
-  } catch {
-    return raw;
-  }
-  return raw;
-}
+const errorMessage = (error) => error.message || String(error);
 
-function is404(error) {
-  return /^404\b/.test(String(error?.message || error));
-}
+const is404 = (error) => error.status === 404;
 
 function h(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
@@ -57,15 +43,6 @@ function fmtDate(value) {
   if (!value) return "Never";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
-}
-
-async function fetchText(path, opts = {}) {
-  const headers = { ...(opts.headers || {}) };
-  const key = localStorage.getItem("beacon_api_key");
-  if (key) headers["X-API-Key"] = key;
-  const response = await fetch(`/api${path}`, { ...opts, headers });
-  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
-  return response.text();
 }
 
 async function withBusy(button, action, label = "Working…") {
@@ -110,7 +87,7 @@ async function loadSection(id, loader) {
 }
 
 function updateLocalKeyDescription() {
-  const saved = Boolean(localStorage.getItem("beacon_api_key"));
+  const saved = Boolean(savedKey());
   $("#local-key-description").textContent = saved
     ? "A key is saved in this browser and sent as X-API-Key with every API request."
     : "No browser key is saved. Paste a key to authenticate API requests.";
@@ -126,7 +103,7 @@ function renderApiKeys(keys) {
   list.replaceChildren(...keys.map((key) => {
     const details = h("div", {},
       h("div", { class: "item-title" }, key.name, pill(key.revoked ? "revoked" : "active", key.revoked ? "down" : "up")),
-      h("p", { class: "item-meta" }, `Prefix ${key.prefix} · Created ${fmtDate(key.created_at)} · Last used ${fmtDate(key.last_used_at)}`),
+      h("p", { class: "item-meta" }, `Prefix ${key.prefix}, created ${fmtDate(key.created_at)}, last used ${fmtDate(key.last_used_at)}`),
     );
     const actions = key.revoked ? null : h("div", { class: "item-actions" },
       h("button", { class: "small danger", type: "button", "data-revoke-key": key.id }, "Revoke"),
@@ -155,7 +132,7 @@ function renderChannels() {
   list.replaceChildren(...channels.map((channel) => {
     const details = h("div", {},
       h("div", { class: "item-title" }, channel.name, pill(channel.enabled ? "enabled" : "disabled", channel.enabled ? "up" : "unknown")),
-      h("p", { class: "item-meta" }, `${channel.type} · ${channelDestination(channel)}`),
+      h("p", { class: "item-meta" }, `${channel.type}: ${channelDestination(channel)}`),
     );
     const toggle = h("label", { class: "toggle" },
       h("input", { type: "checkbox", "data-channel-toggle": "", checked: channel.enabled, "aria-label": `Enable ${channel.name}` }),
@@ -248,10 +225,10 @@ function renderMaintenance() {
   list.replaceChildren(...maintenanceWindows.map((window) => {
     const [state, color] = windowState(window);
     const monitor = window.monitor_id == null ? "All monitors" : names.get(window.monitor_id) || `Monitor #${window.monitor_id}`;
-    const reason = window.reason ? ` · ${window.reason}` : "";
+    const reason = window.reason ? `: ${window.reason}` : "";
     const details = h("div", {},
       h("div", { class: "item-title" }, monitor, pill(state, color)),
-      h("p", { class: "item-meta" }, `${fmtDate(window.starts_at)} → ${fmtDate(window.ends_at)}${reason}`),
+      h("p", { class: "item-meta" }, `${fmtDate(window.starts_at)} to ${fmtDate(window.ends_at)}${reason}`),
     );
     const actions = h("div", { class: "item-actions" },
       h("button", { class: "small danger", type: "button", "data-delete-window": window.id }, "Delete"),
@@ -274,7 +251,7 @@ async function loadMaintenance() {
 
 async function loadConfig() {
   await loadSection("config", async () => {
-    await fetchText("/config/export");
+    await api("/healthz");
   });
 }
 
@@ -287,7 +264,7 @@ function renderImportResult(result, dryRun) {
     }
   }
   const color = { created: "up", deleted: "down", updated: "unknown", unchanged: "unknown" };
-  const title = h("h3", {}, dryRun ? "Dry run complete — no changes applied" : "Import applied");
+  const title = h("h3", {}, dryRun ? "Dry run complete, nothing was changed" : "Import applied");
   const rows = groups.length ? groups.map((group) => h("div", { class: "result-group" },
     h("span", { class: "resource" }, group.resource),
     pill(group.action, color[group.action]),
@@ -342,7 +319,7 @@ function bindEvents() {
       showNotice("Paste an API key before saving.", "error");
       return;
     }
-    localStorage.setItem("beacon_api_key", key);
+    saveKey(key);
     $("#local-key-input").value = "";
     updateLocalKeyDescription();
     showNotice("Browser API key saved. Refreshing settings…");
@@ -350,7 +327,7 @@ function bindEvents() {
   });
 
   $("#clear-local-key").addEventListener("click", () => {
-    localStorage.removeItem("beacon_api_key");
+    saveKey("");
     updateLocalKeyDescription();
     showNotice("Browser API key cleared. Refreshing settings…");
     loadAll();
@@ -483,16 +460,8 @@ function bindEvents() {
   });
 
   $("#export-config").addEventListener("click", (event) => withBusy(event.currentTarget, async () => {
-    const yaml = await fetchText("/config/export");
-    const url = URL.createObjectURL(new Blob([yaml], { type: "application/x-yaml" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "beacon-config.yaml";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-    showNotice("Configuration exported as beacon-config.yaml.");
+    await download("/config/export", "nightjar-config.yaml");
+    showNotice("Configuration exported as nightjar-config.yaml.");
   }, "Exporting…"));
 
   $("#config-form").addEventListener("submit", (event) => {

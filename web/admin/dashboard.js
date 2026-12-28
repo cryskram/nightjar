@@ -1,4 +1,4 @@
-import { api, esc } from "/api.js";
+import { api, esc } from "/admin/api.js";
 
 const $ = (id) => document.getElementById(id);
 const tilesStatus = $("tiles-status"), tableStatus = $("table-status"), pageError = $("page-error");
@@ -7,11 +7,11 @@ const form = $("add-form"), formError = $("form-error"), pushResult = $("push-re
 const targetInput = $("f-target"), typeSelect = $("f-type"), targetHint = $("target-hint");
 
 const HINTS = {
-  http: "http: full URL, e.g. https://example.com",
-  tcp: "tcp: host:port, e.g. example.com:80",
-  dns: "dns: hostname, e.g. example.com",
-  ssl: "ssl: host or host:port, e.g. example.com",
-  push: "push: label shown as target (optional); a token URL is generated on create",
+  http: "Full URL, for example https://example.com",
+  tcp: "Host and port, for example example.com:80",
+  dns: "Host name, for example example.com",
+  ssl: "Host, or host and port, for example example.com",
+  push: "Nightjar gives you a URL that your job calls. The target is only a label.",
 };
 typeSelect.addEventListener("change", () => {
   targetHint.textContent = HINTS[typeSelect.value] || "";
@@ -40,19 +40,7 @@ export function sparkline(points, w = 96, h = 24) {
   return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="latency trend"><path d="${esc(d.trim())}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
 }
 
-function errText(e) {
-  const m = String(e && e.message || e);
-  const i = m.indexOf(" ");
-  if (i > 0) {
-    try {
-      const body = JSON.parse(m.slice(i + 1));
-      const d = body.detail;
-      if (Array.isArray(d)) return d.map((x) => x.msg || JSON.stringify(x)).join("; ");
-      if (typeof d === "string") return d;
-    } catch { /* fall through to raw text */ }
-  }
-  return m;
-}
+const errText = (e) => e.message || String(e);
 
 async function loadSummary() {
   try {
@@ -98,19 +86,18 @@ async function loadMonitors() {
   if (!monitors.length) {
     table.hidden = true;
     tableStatus.hidden = false;
-    tableStatus.textContent = "No monitors yet — add one below.";
+    tableStatus.textContent = "No monitors yet. Add your first one below.";
     return;
   }
   table.hidden = false;
   tableStatus.hidden = true;
   tbody.innerHTML = monitors.map((m) => `<tr data-id="${m.id}">
     <td><span class="pill ${esc(m.status)}">${esc(m.status)}</span>${m.enabled ? "" : ` <span class="muted">paused</span>`}</td>
-    <td><a href="/monitor.html?id=${m.id}">${esc(m.name)}</a></td>
+    <td><a href="/admin/monitor.html?id=${m.id}">${esc(m.name)}</a>${m.config?.public === true ? ` <span class="pill public">public</span>` : ""}<span class="target">${esc(m.target)}</span></td>
     <td class="hide-sm">${esc(m.type)}</td>
-    <td class="hide-sm">${esc(m.target)}</td>
-    <td data-uptime>…</td>
+    <td class="num hide-sm" data-uptime>…</td>
     <td class="lat hide-sm" data-lat>…</td>
-    <td>${esc(timeAgo(m.last_checked_at))}</td>
+    <td class="hide-sm">${esc(timeAgo(m.last_checked_at))}</td>
     <td><span class="actions">
       ${m.enabled
         ? `<button class="secondary" data-act="pause">Pause</button>`
@@ -158,6 +145,9 @@ form.addEventListener("submit", async (ev) => {
   };
   const kw = $("f-keyword").value.trim();
   if (type === "http" && kw) payload.config.keyword = kw;
+  if ($("f-public").checked) payload.config.public = true;
+  if ($("f-url").value.trim()) payload.config.url = $("f-url").value.trim();
+  if ($("f-tag").value.trim()) payload.config.analytics_site_tag = $("f-tag").value.trim();
   try {
     const created = await api("/monitors", { method: "POST", body: payload });
     form.reset();
@@ -180,4 +170,4 @@ async function refresh() {
 }
 
 refresh();
-setInterval(refresh, 10000);
+setInterval(() => { if (!document.hidden) refresh(); }, 15000);
