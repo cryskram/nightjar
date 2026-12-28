@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -71,7 +72,11 @@ func Decode(w http.ResponseWriter, r *http.Request, v any) error {
 	if err := json.Unmarshal(b, v); err != nil {
 		var te *json.UnmarshalTypeError
 		if errors.As(err, &te) && te.Field != "" {
-			return Err(422, "%s must be a %s", te.Field, te.Type)
+			kind := map[reflect.Kind]string{reflect.String: "text", reflect.Bool: "true or false", reflect.Int: "a whole number",
+				reflect.Float64: "a number", reflect.Slice: "a list", reflect.Map: "an object"}[te.Type.Kind()]
+			if kind != "" {
+				return Err(422, "%s must be %s", te.Field, kind)
+			}
 		}
 		return Err(422, "invalid JSON body")
 	}
