@@ -8,8 +8,6 @@ let monitors = [];
 
 const errorMessage = (error) => error.message || String(error);
 
-const is404 = (error) => error.status === 404;
-
 function h(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
   for (const [name, value] of Object.entries(attributes)) {
@@ -65,7 +63,6 @@ async function loadSection(id, loader) {
   const section = $(`#${id}-section`);
   const content = section.querySelector(".feature-content");
   const state = section.querySelector(".feature-state");
-  section.hidden = false;
   content.hidden = true;
   state.hidden = false;
   state.className = "feature-state muted";
@@ -75,10 +72,6 @@ async function loadSection(id, loader) {
     state.hidden = true;
     content.hidden = false;
   } catch (error) {
-    if (is404(error)) {
-      section.hidden = true;
-      return;
-    }
     content.hidden = true;
     state.hidden = false;
     state.className = "feature-state error";
@@ -249,12 +242,6 @@ async function loadMaintenance() {
   });
 }
 
-async function loadConfig() {
-  await loadSection("config", async () => {
-    await api("/healthz");
-  });
-}
-
 function renderImportResult(result, dryRun) {
   const groups = [];
   for (const resource of ["monitors", "channels"]) {
@@ -292,7 +279,7 @@ async function loadRetention() {
 }
 
 function loadAll() {
-  return Promise.all([loadApiKeys(), loadChannels(), loadMaintenance(), loadConfig(), loadRetention()]);
+  return Promise.all([loadApiKeys(), loadChannels(), loadMaintenance(), loadRetention()]);
 }
 
 async function copyText(text) {

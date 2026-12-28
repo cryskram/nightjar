@@ -62,7 +62,7 @@
         <label class="field wide"><span>Slack webhook URL</span><input id="slack-webhook-url" type="url" placeholder="https://hooks.slack.com/services/…"></label>
       </div>
       <div class="form-grid channel-config" data-channel-type="email" hidden>
-        <label class="field wide"><span>Recipient email</span><input id="email-to" type="email" placeholder="oncall@example.com"></label>
+        <label class="field wide"><span>Recipient email</span><input id="email-to" type="email" multiple placeholder="oncall@example.com, me@example.com"></label>
       </div>
       <button type="submit">Add channel</button>
     </form>
@@ -92,7 +92,7 @@
 
 <section id="config-section" class="card feature">
   <header class="section-head"><div><h2>Config as code</h2><p>Export monitors and channels, or reconcile them from YAML.</p></div></header>
-  <div class="feature-content" hidden>
+  <div class="feature-content">
     <div class="toolbar"><p>Download the current monitor and notification channel configuration.</p><button id="export-config" class="secondary" type="button">Export YAML</button></div>
     <form id="config-form">
       <label class="field" for="config-yaml"><span>Import YAML</span></label>
@@ -102,7 +102,6 @@
     </form>
     <div id="config-result" class="result-box" aria-live="polite" hidden></div>
   </div>
-  <p class="feature-state muted">Checking configuration API…</p>
 </section>
 
 <section id="retention-section" class="card feature">

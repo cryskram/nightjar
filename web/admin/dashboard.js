@@ -1,4 +1,5 @@
 import { api, esc } from "/admin/api.js";
+import { linePath } from "/ui.js";
 
 const $ = (id) => document.getElementById(id);
 const tilesStatus = $("tiles-status"), tableStatus = $("table-status"), pageError = $("page-error");
@@ -18,7 +19,7 @@ typeSelect.addEventListener("change", () => {
   targetInput.placeholder = typeSelect.value === "http" ? "https://example.com" : "target";
 });
 
-export function timeAgo(iso) {
+function timeAgo(iso) {
   if (!iso) return "never";
   const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
   if (s < 60) return "just now";
@@ -27,18 +28,16 @@ export function timeAgo(iso) {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-export function sparkline(points, w = 96, h = 24) {
+function sparkline(points, w = 96, h = 24) {
   const vals = points.filter((v) => v != null);
   if (!vals.length) return `<span class="muted">—</span>`;
-  const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
-  const step = points.length > 1 ? w / (points.length - 1) : 0;
-  let d = "";
-  points.forEach((v, i) => {
-    const y = v == null ? null : h - 2 - ((v - min) / span) * (h - 4);
-    d += `${i === 0 ? "M" : "L"}${(i * step).toFixed(1)},${y == null ? (h / 2).toFixed(1) : y.toFixed(1)} `;
-  });
-  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="latency trend"><path d="${esc(d.trim())}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
+  const min = Math.min(...vals), span = Math.max(...vals) - min || 1;
+  const d = linePath(points, (i) => (i * w) / (points.length - 1), (v) => h - 2 - ((v - min) / span) * (h - 4));
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="latency trend"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 }
+
+// The last uptime and trend of each row, so a refresh does not blank them.
+const seen = new Map();
 
 const errText = (e) => e.message || String(e);
 
@@ -67,6 +66,7 @@ async function enrichRow(tr, id) {
     ]);
     upCell.textContent = stats.uptime_pct == null ? "—" : `${stats.uptime_pct}%`;
     latCell.innerHTML = sparkline(history.map((b) => b.avg_latency_ms));
+    seen.set(id, [upCell.textContent, latCell.innerHTML]);
   } catch {
     upCell.textContent = "—";
     latCell.innerHTML = `<span class="muted">—</span>`;
@@ -91,12 +91,14 @@ async function loadMonitors() {
   }
   table.hidden = false;
   tableStatus.hidden = true;
+  const focused = document.activeElement.closest("tr[data-id] [data-act]");
+  const focusId = focused?.closest("tr").dataset.id;
   tbody.innerHTML = monitors.map((m) => `<tr data-id="${m.id}">
-    <td><span class="pill ${esc(m.status)}">${esc(m.status)}</span>${m.enabled ? "" : ` <span class="muted">paused</span>`}</td>
+    <td><span class="pill ${m.enabled ? esc(m.status) : ""}">${m.enabled ? esc(m.status) : "paused"}</span></td>
     <td><a href="/admin/monitor.html?id=${m.id}">${esc(m.name)}</a>${m.config?.public === true ? ` <span class="pill public">public</span>` : ""}<span class="target">${esc(m.target)}</span></td>
     <td class="hide-sm">${esc(m.type)}</td>
-    <td class="num hide-sm" data-uptime>…</td>
-    <td class="lat hide-sm" data-lat>…</td>
+    <td class="num hide-sm" data-uptime>${seen.get(m.id)?.[0] ?? "…"}</td>
+    <td class="lat hide-sm" data-lat>${seen.get(m.id)?.[1] ?? "…"}</td>
     <td class="hide-sm">${esc(timeAgo(m.last_checked_at))}</td>
     <td><span class="actions">
       ${m.enabled
@@ -105,6 +107,8 @@ async function loadMonitors() {
       <button class="secondary" data-act="delete">Delete</button>
     </span></td>
   </tr>`).join("");
+  // Redrawing drops the keyboard focus, so put it back.
+  if (focused) tbody.querySelector(`tr[data-id="${focusId}"] [data-act="${focused.dataset.act}"]`)?.focus();
   await Promise.allSettled(
     [...tbody.querySelectorAll("tr")].map((tr) => enrichRow(tr, Number(tr.dataset.id))),
   );
@@ -117,7 +121,7 @@ tbody.addEventListener("click", async (ev) => {
   const id = Number(tr.dataset.id);
   const act = btn.dataset.act;
   try {
-    if (act === "delete" && !confirm("Delete this monitor?")) return;
+    if (act === "delete" && !confirm(`Delete “${tr.querySelector("a").textContent}” with all its history?`)) return;
     btn.disabled = true;
     if (act === "pause") await api(`/monitors/${id}/pause`, { method: "POST" });
     else if (act === "resume") await api(`/monitors/${id}/resume`, { method: "POST" });
@@ -151,6 +155,7 @@ form.addEventListener("submit", async (ev) => {
   try {
     const created = await api("/monitors", { method: "POST", body: payload });
     form.reset();
+    typeSelect.dispatchEvent(new Event("change"));
     $("f-interval").value = "60";
     const token = created && created.config && created.config.token;
     if (created.type === "push" && token) {

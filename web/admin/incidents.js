@@ -1,4 +1,5 @@
 import { api, download } from "/admin/api.js";
+import { duration } from "/ui.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -9,7 +10,6 @@ const els = {
   table: $("#incidents-table"),
   body: $("#incidents-body"),
   empty: $("#incidents-empty"),
-  status: $("#incidents-status"),
   monitorFilter: $("#monitor-filter"),
 };
 
@@ -26,25 +26,9 @@ function localTime(iso) {
   try { return new Date(iso).toLocaleString(); } catch { return iso; }
 }
 
-function fmtDuration(seconds) {
-  if (seconds == null || !isFinite(seconds) || seconds < 0) seconds = 0;
-  const s = Math.floor(seconds);
-  const days = Math.floor(s / 86400);
-  const hrs = Math.floor((s % 86400) / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  const secs = s % 60;
-  const parts = [];
-  if (days) parts.push(`${days}d`);
-  if (hrs) parts.push(`${hrs}h`);
-  if (mins) parts.push(`${mins}m`);
-  if (parts.length === 0) parts.push(`${secs}s`);
-  return parts.join(" ");
-}
-
 function render() {
   els.card.hidden = false;
   els.pageLoading.hidden = true;
-  els.status.hidden = true;
 
   if (rows.length === 0) {
     els.table.hidden = true;
@@ -127,7 +111,7 @@ function computeDurationText(inc) {
   } else {
     seconds = inc.duration_s;
   }
-  return fmtDuration(seconds);
+  return duration(seconds);
 }
 
 function updateDurations() {
@@ -137,7 +121,7 @@ function updateDurations() {
     if (resolved) return; // fixed
     const started = c.dataset.started;
     const seconds = (Date.now() - new Date(started).getTime()) / 1000;
-    c.textContent = fmtDuration(seconds);
+    c.textContent = duration(seconds);
   });
 }
 
@@ -158,8 +142,6 @@ async function loadMonitors() {
 }
 
 async function loadIncidents() {
-  els.status.hidden = false;
-  els.status.textContent = "Loading…";
   try {
     const params = new URLSearchParams();
     params.set("limit", "100");
@@ -168,10 +150,10 @@ async function loadIncidents() {
     if (monitorId) params.set("monitor_id", monitorId);
     const data = await api(`/incidents?${params.toString()}`);
     rows = data;
+    els.pageError.hidden = true;
     render();
   } catch (e) {
-    els.status.textContent = `Failed to load: ${e.message || e}`;
-    els.status.hidden = false;
+    showError(`Could not load incidents: ${e.message || e}`);
     els.pageLoading.hidden = true;
   }
 }
@@ -194,8 +176,7 @@ function bindEvents() {
     download("/export/incidents?format=csv", "incidents.csv").catch((e) => showError(`Download failed: ${e.message}`)));
   document.querySelectorAll(".switch button").forEach((b) => {
     b.addEventListener("click", () => {
-      document.querySelectorAll(".switch button").forEach((x) => x.classList.remove("active"));
-      b.classList.add("active");
+      document.querySelectorAll(".switch button").forEach((x) => { x.classList.toggle("active", x === b); x.ariaPressed = x === b; });
       stateFilter = b.dataset.state;
       loadIncidents();
     });

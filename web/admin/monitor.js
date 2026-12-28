@@ -1,4 +1,4 @@
-import { api, blobUrl, esc } from "/admin/api.js";
+import { api, blobUrl } from "/admin/api.js";
 
 const qs = new URLSearchParams(location.search);
 const monitorId = qs.get("id");
@@ -79,10 +79,6 @@ function fmtLatency(v) {
   if (v == null) return "—";
   return v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(2)} s`;
 }
-function pillHtml(status) {
-  const cls = status === "up" ? "up" : status === "down" ? "down" : "unknown";
-  return `<span class="pill ${cls}">${esc(status)}</span>`;
-}
 function localTime(iso) {
   try { return new Date(iso).toLocaleString(); } catch { return iso; }
 }
@@ -90,8 +86,9 @@ function localTime(iso) {
 function renderHeader(m) {
   els.headerCard.hidden = false;
   els.mName.textContent = m.name;
-  els.mPill.className = `pill ${m.status === "up" ? "up" : m.status === "down" ? "down" : "unknown"}`;
-  els.mPill.textContent = m.status;
+  const state = m.enabled ? m.status : "paused";
+  els.mPill.className = `pill ${state}`;
+  els.mPill.textContent = state;
   const last = m.last_checked_at ? localTime(m.last_checked_at) : "never";
   els.mMeta.replaceChildren();
   const add = (label, value, isCode) => {
@@ -387,14 +384,14 @@ async function fetchTags() {
     els.tagsError.textContent = `Failed to load tags: ${e.message || e}`;
     els.tagsError.hidden = false;
     els.tagsCard.hidden = false;
+    els.btnSaveTags.disabled = true; // saving now would wipe the tags that did not load
   }
 }
 
 function bindEvents() {
   document.querySelectorAll(".switch button").forEach((b) => {
     b.addEventListener("click", () => {
-      document.querySelectorAll(".switch button").forEach((x) => x.classList.remove("active"));
-      b.classList.add("active");
+      document.querySelectorAll(".switch button").forEach((x) => { x.classList.toggle("active", x === b); x.ariaPressed = x === b; });
       currentWindow = b.dataset.win;
       renderBadge();
       fetchStatsAndHistory();

@@ -83,7 +83,7 @@ function siteCard(s, i) {
   const uptime = s.days.map((d) => `<i class="${d.uptime_pct == null ? "none" : d.uptime_pct < 95 ? "bad" : d.uptime_pct < 100 ? "some" : ""}" data-t="${day(d.date)}: ${d.uptime_pct == null ? "no checks" : `${d.uptime_pct}% up`}"></i>`).join("");
   const month = s.days.slice(-30), most = Math.max(1, ...month.map((d) => d.visits ?? 0));
   const visits = month.map((d) => `<i class="${d.visits == null ? "none" : ""}" style="--h:${d.visits == null ? 0 : 6 + (94 * d.visits) / most}%" data-t="${day(d.date)}: ${d.visits == null ? "no data" : `${d.visits} ${plural(d.visits, "visit", "visits")}`}"></i>`).join("");
-  return `<section class="panel" aria-label="${esc(s.name)}"><div class="site-head"><h2>${esc(s.name)}</h2>${s.url ? `<a href="${esc(s.url)}">${esc(new URL(s.url).host)}</a>` : ""}
+  return `<section class="panel" aria-label="${esc(s.name)}"><div class="site-head"><h2>${esc(s.name)}</h2>${s.url ? `<a href="${esc(s.url)}">${esc(s.url.split("/")[2])}</a>` : ""}
     <div class="state">${s.in_maintenance ? `<span class="pill warn">Maintenance</span>` : ""}<span class="pill ${state[0]}">${state[1]}</span></div></div>
   <div class="stats"><div><div class="stat">Uptime ${up90 == null ? `<strong class="none">No checks yet</strong>` : `<strong>${up90}%</strong>`}</div><div class="bars" role="img" aria-label="Uptime for each of the last 90 days">${uptime}</div>${ends("90 days ago", "Today")}</div>
   <div><div class="stat">Average response ${s.latency_ms == null ? `<strong class="none">No data</strong>` : `<strong>${s.latency_ms} ms</strong>`}</div>${spark(s, i)}${ends("24 hours ago", "Now")}</div>

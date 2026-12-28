@@ -22,9 +22,9 @@
 <section id="incidents-card" class="card" hidden>
   <div class="filters">
     <div class="switch" role="group" aria-label="Show">
-      <button data-state="open" class="active">Open</button>
-      <button data-state="resolved">Resolved</button>
-      <button data-state="all">All</button>
+      <button data-state="open" class="active" aria-pressed="true">Open</button>
+      <button data-state="resolved" aria-pressed="false">Resolved</button>
+      <button data-state="all" aria-pressed="false">All</button>
     </div>
     <select id="monitor-filter" aria-label="Monitor">
       <option value="">All monitors</option>
@@ -40,7 +40,6 @@
   </table>
   </div>
   <p id="incidents-empty" class="muted empty" hidden>No incidents.</p>
-  <p id="incidents-status" class="muted" hidden></p>
 </section>
 </main>
 </body>
