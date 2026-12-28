@@ -4,6 +4,9 @@ import tempfile
 # Must be set before beacon is imported: each pytest process gets its own SQLite file.
 os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
 
+# Most tests exercise features, not auth. test_apikeys.py turns it back on.
+os.environ["BEACON_REQUIRE_AUTH"] = "false"
+
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 

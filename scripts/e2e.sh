@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Beacon end-to-end smoke test against the running docker stack.
-# Run after `just up`. Needs only bash + curl + python3 (no jq).
+# Run after `just up`, with BEACON_API_KEY set (`just key e2e`). Needs only bash + curl + python3 (no jq).
 set -euo pipefail
 
 BASE="${BEACON_URL:-http://localhost:8000}"
 MAIL="${MAILPIT_URL:-http://localhost:8025}"
 
 CH_ID=""; OK_ID=""; BAD_ID=""; PUSH_ID=""
+
+KEY="${BEACON_API_KEY:?set BEACON_API_KEY, create one with: just key e2e}"
+req() { curl -H "X-API-Key: $KEY" "$@"; }
 
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -18,9 +21,9 @@ cleanup() {
   echo "--- cleanup ---"
   for pair in "monitors:${OK_ID}" "monitors:${BAD_ID}" "monitors:${PUSH_ID}"; do
     kind="${pair%%:*}"; id="${pair##*:}"
-    [ -n "$id" ] && curl -s -o /dev/null -X DELETE "$BASE/api/$kind/$id" || true
+    [ -n "$id" ] && req -s -o /dev/null -X DELETE "$BASE/api/$kind/$id" || true
   done
-  [ -n "$CH_ID" ] && curl -s -o /dev/null -X DELETE "$BASE/api/channels/$CH_ID" || true
+  [ -n "$CH_ID" ] && req -s -o /dev/null -X DELETE "$BASE/api/channels/$CH_ID" || true
   echo "cleanup done"
 }
 trap cleanup EXIT
@@ -28,29 +31,29 @@ trap cleanup EXIT
 echo "== Beacon e2e (base=$BASE mail=$MAIL) =="
 
 # 1. health + readiness
-[ "$(curl -sS "$BASE/api/healthz" | jget "d['status']")" = "ok" ] || fail "healthz not ok"
+[ "$(req -sS "$BASE/api/healthz" | jget "d['status']")" = "ok" ] || fail "healthz not ok"
 pass "healthz ok"
-[ "$(curl -sS "$BASE/api/readyz" | jget "d['status']")" = "ready" ] || fail "readyz not ready"
+[ "$(req -sS "$BASE/api/readyz" | jget "d['status']")" = "ready" ] || fail "readyz not ready"
 pass "readyz ok"
 
 # 2. email channel
-CH_ID="$(curl -sS -X POST "$BASE/api/channels" -H 'Content-Type: application/json' \
+CH_ID="$(req -sS -X POST "$BASE/api/channels" -H 'Content-Type: application/json' \
   -d '{"name":"e2e-email","type":"email","config":{"to":"e2e@example.com"}}' | jget "d['id']")"
 [ -n "$CH_ID" ] || fail "channel create returned no id"
 pass "channel created id=$CH_ID"
 
 # 3. http monitors
-OK_ID="$(curl -sS -X POST "$BASE/api/monitors" -H 'Content-Type: application/json' \
-  -d '{"name":"e2e-ok","type":"http","target":"http://api:8000/api/healthz","interval_s":10}' | jget "d['id']")"
-BAD_ID="$(curl -sS -X POST "$BASE/api/monitors" -H 'Content-Type: application/json' \
+OK_ID="$(req -sS -X POST "$BASE/api/monitors" -H 'Content-Type: application/json' \
+  -d '{"name":"e2e-ok","type":"http","target":"http://api:8000/api/healthz","interval_s":10,"config":{"public":true}}' | jget "d['id']")"
+BAD_ID="$(req -sS -X POST "$BASE/api/monitors" -H 'Content-Type: application/json' \
   -d '{"name":"e2e-bad","type":"http","target":"http://api:8000/api/nope","interval_s":10,"config":{"expected_status":[200]}}' | jget "d['id']")"
 pass "monitors created ok=$OK_ID bad=$BAD_ID"
 
 # 4. poll until e2e-ok is up and e2e-bad is down (60s)
 ok_status=""; bad_status=""
 for _ in $(seq 1 30); do
-  ok_status="$(curl -sS "$BASE/api/monitors/$OK_ID" | jget "d['status']")"
-  bad_status="$(curl -sS "$BASE/api/monitors/$BAD_ID" | jget "d['status']")"
+  ok_status="$(req -sS "$BASE/api/monitors/$OK_ID" | jget "d['status']")"
+  bad_status="$(req -sS "$BASE/api/monitors/$BAD_ID" | jget "d['status']")"
   [ "$ok_status" = "up" ] && [ "$bad_status" = "down" ] && break
   sleep 2
 done
@@ -60,7 +63,7 @@ pass "e2e-ok up, e2e-bad down"
 
 # 5. open incident exists for e2e-bad
 export E2E_BAD="$BAD_ID"
-curl -sS "$BASE/api/incidents?open=true" | python3 -c "
+req -sS "$BASE/api/incidents?open=true" | python3 -c "
 import json,sys,os
 rows = json.load(sys.stdin)
 assert any(r['monitor_id'] == int(os.environ['E2E_BAD']) for r in rows), 'no open incident for e2e-bad'
@@ -82,31 +85,31 @@ done
 pass "mailpit email for e2e-bad"
 
 # 7. push monitor heartbeat
-PUSH_OUT="$(curl -sS -X POST "$BASE/api/monitors" -H 'Content-Type: application/json' \
+PUSH_OUT="$(req -sS -X POST "$BASE/api/monitors" -H 'Content-Type: application/json' \
   -d '{"name":"e2e-push","type":"push","interval_s":10}')"
 PUSH_ID="$(echo "$PUSH_OUT" | jget "d['id']")"
 TOKEN="$(echo "$PUSH_OUT" | jget "d['config']['token']")"
 [ -n "$TOKEN" ] || fail "push monitor has no token"
-curl -sS "$BASE/api/push/$TOKEN" | grep -q '"ok":true' || fail "push heartbeat failed"
-[ "$(curl -sS "$BASE/api/monitors/$PUSH_ID" | jget "d['status']")" = "up" ] || fail "push monitor not up"
+req -sS "$BASE/api/push/$TOKEN" | grep -q '"ok":true' || fail "push heartbeat failed"
+[ "$(req -sS "$BASE/api/monitors/$PUSH_ID" | jget "d['status']")" = "up" ] || fail "push monitor not up"
 pass "push heartbeat up"
 
 # 8. status page, metrics, badge, config export
-curl -sS "$BASE/api/status" | grep -q "e2e-ok" || fail "/api/status missing e2e-ok"
+req -sS "$BASE/api/status" | grep -q "e2e-ok" || fail "/api/status missing e2e-ok"
 pass "status contains e2e-ok"
-curl -sS "$BASE/api/metrics" | grep -q "beacon_monitor_up" || fail "/api/metrics missing beacon_monitor_up"
+req -sS "$BASE/api/metrics" | grep -q "beacon_monitor_up" || fail "/api/metrics missing beacon_monitor_up"
 pass "metrics contain beacon_monitor_up"
-CTYPE="$(curl -sS -D - -o /dev/null "$BASE/api/monitors/$OK_ID/status.svg" | grep -i '^content-type:' | tr -d '\r' || true)"
+CTYPE="$(req -sS -D - -o /dev/null "$BASE/api/monitors/$OK_ID/status.svg" | grep -i '^content-type:' | tr -d '\r' || true)"
 echo "$CTYPE" | grep -qi "image/svg+xml" || fail "badge content-type wrong: $CTYPE"
 pass "badge svg ($CTYPE)"
-curl -sS "$BASE/api/config/export" | grep -q "e2e-ok" || fail "config export missing e2e-ok"
+req -sS "$BASE/api/config/export" | grep -q "e2e-ok" || fail "config export missing e2e-ok"
 pass "config export contains e2e-ok"
 
 # 9. delete everything (trap also covers failures)
-curl -sS -o /dev/null -w '%{http_code}' -X DELETE "$BASE/api/monitors/$OK_ID" | grep -q 204 || fail "delete e2e-ok"
-curl -sS -o /dev/null -w '%{http_code}' -X DELETE "$BASE/api/monitors/$BAD_ID" | grep -q 204 || fail "delete e2e-bad"
-curl -sS -o /dev/null -w '%{http_code}' -X DELETE "$BASE/api/monitors/$PUSH_ID" | grep -q 204 || fail "delete e2e-push"
-curl -sS -o /dev/null -w '%{http_code}' -X DELETE "$BASE/api/channels/$CH_ID" | grep -q 204 || fail "delete channel"
+req -sS -o /dev/null -w '%{http_code}' -X DELETE "$BASE/api/monitors/$OK_ID" | grep -q 204 || fail "delete e2e-ok"
+req -sS -o /dev/null -w '%{http_code}' -X DELETE "$BASE/api/monitors/$BAD_ID" | grep -q 204 || fail "delete e2e-bad"
+req -sS -o /dev/null -w '%{http_code}' -X DELETE "$BASE/api/monitors/$PUSH_ID" | grep -q 204 || fail "delete e2e-push"
+req -sS -o /dev/null -w '%{http_code}' -X DELETE "$BASE/api/channels/$CH_ID" | grep -q 204 || fail "delete channel"
 OK_ID=""; BAD_ID=""; PUSH_ID=""; CH_ID=""
 pass "deleted all created resources"
 

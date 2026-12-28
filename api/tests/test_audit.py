@@ -5,6 +5,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from beacon.db import utcnow
+from beacon.features.apikeys import mint
 from beacon.features.audit import AuditLog, prune
 
 
@@ -30,12 +31,13 @@ def test_logging_failure_does_not_break_request(client, monkeypatch):
 
 
 def test_actor_is_copied_from_api_key_state(client, db, monkeypatch):
+    _, key = mint(db, "deploy")
+    db.commit()
     monkeypatch.setenv("BEACON_REQUIRE_AUTH", "true")
-    created = client.post("/api/api-keys", json={"name": "deploy"}).json()
     response = client.post(
         "/api/monitors",
         json={"name": "site", "type": "http", "target": "https://example.com"},
-        headers={"X-API-Key": created["key"]},
+        headers={"X-API-Key": key},
     )
 
     assert response.status_code == 201

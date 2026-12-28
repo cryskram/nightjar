@@ -24,10 +24,14 @@ test:
 venv:
     uv venv .venv && uv pip install --python .venv/bin/python -r api/requirements.txt
 
-# Load demo monitors + an email channel into the running stack
-seed:
-    docker compose exec -T api python scripts/seed.py
+# Create an API key and print it once
+key name:
+    @docker compose exec -T api python -m scripts.create_key {{quote(name)}}
 
-# End-to-end smoke test against the running stack
+# Load demo monitors + an email channel into the running stack (needs BEACON_API_KEY)
+seed:
+    docker compose exec -T -e BEACON_API_KEY api python scripts/seed.py
+
+# End-to-end smoke test against the running stack (needs BEACON_API_KEY)
 e2e:
     bash scripts/e2e.sh
