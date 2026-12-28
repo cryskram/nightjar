@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Beacon end-to-end smoke test against the running docker stack.
-# Run after `just up`, with BEACON_API_KEY set (`just key e2e`). Needs only bash + curl + python3 (no jq).
+# Nightjar end-to-end smoke test against the running docker stack.
+# Run after `just up`, with NIGHTJAR_API_KEY set (`just key e2e`). Needs only bash + curl + python3 (no jq).
 set -euo pipefail
 
-BASE="${BEACON_URL:-http://localhost:8000}"
+BASE="${NIGHTJAR_URL:-http://localhost:8000}"
 MAIL="${MAILPIT_URL:-http://localhost:8025}"
 
 CH_ID=""; OK_ID=""; BAD_ID=""; PUSH_ID=""
 
-KEY="${BEACON_API_KEY:?set BEACON_API_KEY, create one with: just key e2e}"
+KEY="${NIGHTJAR_API_KEY:?set NIGHTJAR_API_KEY, create one with: just key e2e}"
 req() { curl -H "X-API-Key: $KEY" "$@"; }
 
 pass() { echo "PASS: $1"; }
@@ -28,7 +28,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "== Beacon e2e (base=$BASE mail=$MAIL) =="
+echo "== Nightjar e2e (base=$BASE mail=$MAIL) =="
 
 # 1. health + readiness
 [ "$(req -sS "$BASE/api/healthz" | jget "d['status']")" = "ok" ] || fail "healthz not ok"
@@ -97,8 +97,8 @@ pass "push heartbeat up"
 # 8. status page, metrics, badge, config export
 req -sS "$BASE/api/status" | grep -q "e2e-ok" || fail "/api/status missing e2e-ok"
 pass "status contains e2e-ok"
-req -sS "$BASE/api/metrics" | grep -q "beacon_monitor_up" || fail "/api/metrics missing beacon_monitor_up"
-pass "metrics contain beacon_monitor_up"
+req -sS "$BASE/api/metrics" | grep -q "nightjar_monitor_up" || fail "/api/metrics missing nightjar_monitor_up"
+pass "metrics contain nightjar_monitor_up"
 CTYPE="$(req -sS -D - -o /dev/null "$BASE/api/monitors/$OK_ID/status.svg" | grep -i '^content-type:' | tr -d '\r' || true)"
 echo "$CTYPE" | grep -qi "image/svg+xml" || fail "badge content-type wrong: $CTYPE"
 pass "badge svg ($CTYPE)"

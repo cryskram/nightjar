@@ -1,52 +1,69 @@
-name: beacon
+name: nightjar
 
-x-app-env: &app-env
-  DATABASE_URL: postgresql+psycopg://beacon:beacon@db:5432/beacon
-  SMTP_HOST: mailpit
-  SMTP_PORT: "1025"
-  WORKER_TICK_S: "5"
-  CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
-  CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+x-app: &app
+  build: ./api
+  restart: unless-stopped
+  mem_limit: 96m
+  environment: &app-env
+    DATABASE_URL: postgresql://nightjar:nightjar@db:5432/nightjar
+    GOMEMLIMIT: 72MiB
+    SMTP_HOST: mailpit
+    SMTP_PORT: "1025"
+    WORKER_TICK_S: "5"
+    CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+    CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+    NIGHTJAR_CLIENT_IP_HEADER: ${NIGHTJAR_CLIENT_IP_HEADER:-}
 
 services:
   db:
     image: postgres:17-alpine
+    restart: unless-stopped
+    # Sized for a small VPS: Postgres is the largest process here.
+    command: postgres -c shared_buffers=48MB -c max_connections=30 -c work_mem=2MB -c maintenance_work_mem=32MB
+    mem_limit: 256m
     environment:
-      POSTGRES_USER: beacon
-      POSTGRES_PASSWORD: beacon
-      POSTGRES_DB: beacon
+      POSTGRES_USER: nightjar
+      POSTGRES_PASSWORD: nightjar
+      POSTGRES_DB: nightjar
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U beacon"]
-      interval: 2s
-      retries: 30
+      test: ["CMD-SHELL", "pg_isready -U nightjar"]
+      interval: 5s
+      retries: 20
 
   api:
-    build: ./api
-    environment: *app-env
+    <<: *app
     depends_on:
       db: { condition: service_healthy }
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/api/healthz')"]
-      interval: 3s
-      retries: 20
+      test: ["CMD", "/nightjar", "health"]
+      interval: 10s
+      start_period: 20s
+      start_interval: 1s
+      retries: 5
 
   worker:
-    build: ./api
-    command: ["python", "-m", "beacon.worker"]
-    environment: *app-env
+    <<: *app
+    command: ["worker"]
+    environment:
+      <<: *app-env
+      GOMAXPROCS: "2"
     depends_on:
-      api: { condition: service_healthy }  # api creates the tables first
+      db: { condition: service_healthy }
 
   web:
     build: ./web
+    restart: unless-stopped
+    mem_limit: 48m
     ports: ["127.0.0.1:${WEB_PORT:-8088}:80"]
     depends_on:
       api: { condition: service_healthy }
 
   mailpit:
     image: axllent/mailpit:latest
+    restart: unless-stopped
+    mem_limit: 64m
     ports: ["127.0.0.1:${MAIL_PORT:-8025}:8025"]
 
 volumes:

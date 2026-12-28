@@ -1,10 +1,10 @@
-# Beacon: uptime & incident monitoring.  `just` = build + start everything.
+# Nightjar: uptime and incident monitoring.  `just` = build + start everything.
 default: up
 
 # Build and start the whole stack, wait until healthy
 up:
     docker compose up -d --build --wait
-    @echo "UI http://localhost:8088 | API docs http://localhost:8000/api/docs | Mail http://localhost:8025"
+    @echo "Public page http://localhost:${WEB_PORT:-8088} | Admin http://localhost:${WEB_PORT:-8088}/admin/ | Mail http://localhost:${MAIL_PORT:-8025}"
 
 down:
     docker compose down
@@ -16,22 +16,22 @@ nuke:
 logs *svc:
     docker compose logs -f {{svc}}
 
-# Unit tests on SQLite (local venv)
-test:
-    cd api && ../.venv/bin/python -m pytest
-
-# Create the local venv for `just test`
-venv:
-    uv venv .venv && uv pip install --python .venv/bin/python -r api/requirements.txt
+# Format, vet and compile the Go code
+check:
+    cd api && test -z "$(gofmt -l .)" && go vet ./... && go build -o /dev/null .
 
 # Create an API key and print it once
 key name:
-    @docker compose exec -T api python -m scripts.create_key {{quote(name)}}
+    @docker compose exec -T api /nightjar key {{quote(name)}}
 
-# Load demo monitors + an email channel into the running stack (needs BEACON_API_KEY)
+# Load demo monitors + an email channel into the running stack (needs NIGHTJAR_API_KEY)
 seed:
-    docker compose exec -T -e BEACON_API_KEY api python scripts/seed.py
+    docker compose exec -T -e NIGHTJAR_API_KEY api /nightjar seed
 
-# End-to-end smoke test against the running stack (needs BEACON_API_KEY)
+# Manage monitors from the terminal, e.g. `just ctl ls` (needs NIGHTJAR_API_KEY)
+ctl *args:
+    @docker compose exec -T -e NIGHTJAR_API_KEY api /nightjar ctl {{args}}
+
+# End-to-end smoke test against the running stack (needs NIGHTJAR_API_KEY)
 e2e:
     bash scripts/e2e.sh
