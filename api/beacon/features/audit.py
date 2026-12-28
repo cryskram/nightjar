@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import String, delete, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from ..clientip import client_ip
 from ..db import Base, SessionLocal, UTCDateTime, get_db, utcnow
 from ..jobs import job
 
@@ -58,7 +59,7 @@ def _record(request: Request, response, started: float) -> None:
         path=request.url.path,
         status_code=response.status_code,
         actor=getattr(request.state, "api_key_name", None),
-        client_ip=request.client.host if request.client else "",
+        client_ip=client_ip(request),
         duration_ms=(time.perf_counter() - started) * 1000,
     )
     try:

@@ -7,7 +7,9 @@ import time
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-# shortcut: per-process memory, use Redis if API is scaled out
+from ..clientip import client_ip
+
+# shortcut: per-process memory, so N API replicas allow N times the limit; use Redis if that matters
 
 _EXEMPT = ("/api/healthz", "/api/readyz", "/api/push/")
 _IDLE_S = 600  # drop buckets idle longer than 10 min
@@ -26,15 +28,6 @@ def _limit() -> int:
         return int(os.getenv("RATE_LIMIT_PER_MIN", "600"))
     except ValueError:
         return 600
-
-
-def _client_key(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        # Rightmost hop is the one our nginx appended; earlier hops are client-controlled.
-        # shortcut: a client hitting the API port directly can still spoof it; firewall :8000 in prod.
-        return forwarded.split(",")[-1].strip()
-    return request.client.host if request.client else ""
 
 
 def _take(key: str, limit: int) -> tuple[bool, float]:
@@ -64,7 +57,7 @@ def install(app):
         if limit <= 0 or path.startswith(_EXEMPT):
             return await call_next(request)
 
-        allowed, tokens = _take(_client_key(request), limit)
+        allowed, tokens = _take(client_ip(request), limit)
         if not allowed:
             return JSONResponse(
                 status_code=429,

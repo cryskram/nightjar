@@ -93,6 +93,18 @@ def test_forwarded_for_uses_proxy_appended_last_hop(client, monkeypatch):
     assert client.get("/api/monitors", headers={"X-Forwarded-For": "198.51.100.9"}).status_code == 200
 
 
+def test_configured_proxy_header_identifies_the_visitor(client, monkeypatch):
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "1")
+    via_proxy = {"X-Forwarded-For": "10.0.0.1"}
+    monkeypatch.setenv("BEACON_CLIENT_IP_HEADER", "CF-Connecting-IP")
+    assert client.get("/api/monitors", headers=via_proxy | {"CF-Connecting-IP": "203.0.113.7"}).status_code == 200
+    assert client.get("/api/monitors", headers=via_proxy | {"CF-Connecting-IP": "203.0.113.8"}).status_code == 200
+    assert client.get("/api/monitors", headers=via_proxy | {"CF-Connecting-IP": "203.0.113.7"}).status_code == 429
+    monkeypatch.delenv("BEACON_CLIENT_IP_HEADER")  # not configured: the header is just client input
+    assert client.get("/api/monitors", headers=via_proxy | {"CF-Connecting-IP": "9.9.9.9"}).status_code == 200
+    assert client.get("/api/monitors", headers=via_proxy | {"CF-Connecting-IP": "8.8.8.8"}).status_code == 429
+
+
 def test_take_is_thread_safe():
     limit = 10
     results = []
